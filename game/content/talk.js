@@ -93,3 +93,113 @@ export const CAMP_WORKERS = [
     noticingLine: 'Everyone wears that bright wool scarf sooner or later. Warmest colour on the sheet.',
   },
 ];
+
+// Quiet thank-you card left in your settlement mailbox (same ruled column cadence as the scrolled ledger in his hall).
+export const MAILBOX_CARD = {
+  sender: 'Thank-You Card',
+  line: 'Warm thanks for steady timber and bright lamps. One scarf, six collars, one sled — carried forward neatly.',
+};
+
+// Hall walking paces & landmarks (Section 8.5 & Milestone 7).
+// Nothing in Santa's hall moves faster than his normal walking pace (1.30 m/s).
+export const HALL_SPEEDS = {
+  santaNormal: 1.30,
+  santaPastDoor: 1.45, // Slightly faster past the one closed side door — no dialogue change
+  playerWalk: 1.18,
+  workerMarch: 0.52,
+  snowFall: 0.78,
+  smokeRise: 0.72,
+};
+
+export const HALL_LANDMARKS = {
+  windowX: 0.55,
+  coatHookX: 5.8,
+  sideDoorX: -7.6,
+  sideDoorSpan: [ -9.3, -5.9 ],
+  doorwayZ: 5.8,
+};
+
+// Pure helper: returns Santa's walking pace at hall x coordinate.
+export function santaPaceAt(x) {
+  const [lo, hi] = HALL_LANDMARKS.sideDoorSpan;
+  return (x >= lo && x <= hi) ? HALL_SPEEDS.santaPastDoor : HALL_SPEEDS.santaNormal;
+}
+
+// Dynamic memory line: he remembers what you actually did, including quiet things nobody saw (<= 24 words).
+export function santaMemoryLine(rules) {
+  const bCount = rules?.settlement?.buildings?.length || 0;
+  const finds = rules?.discoveredFinds?.size || 0;
+  const errands = rules?.errands?.done?.length || 0;
+  if (finds > 0) {
+    return 'You slowed your team for a quiet thing off the track. Not many travellers stop when nobody is watching.';
+  }
+  if (bCount >= 4) {
+    return `Your settlement has ${bCount} warm roofs around the fire now. Good timber holds the frost back cleanly.`;
+  }
+  if (errands >= 3) {
+    return 'Our neighbours along the ridge spoke warmly of your errands. Polite company makes a long winter pass gently.';
+  }
+  return 'You came down the pass with a steady hand. Ledger kept his eyes off the eastern hill all afternoon.';
+}
+
+// Unhurried ~4-minute tour of his hall (8 beats across the gallery, ~30 s rhythm per beat, advanceable with E).
+// Every line is gentle, unhurried, truthful in tone, Australian spelling, <= 24 words, and never confirms anything.
+export const HALL_TOUR = [
+  {
+    id: 'welcome',
+    targetX: 0.55,
+    pauseSec: 28,
+    line: 'Come in out of the weather. Warm your gloves by the candles; there is no hurry up here.',
+  },
+  {
+    id: 'memory',
+    targetX: 3.4,
+    pauseSec: 28,
+    dynamic: true, // replaced cleanly by santaMemoryLine(rules)
+    line: 'You came down the pass with a steady hand. Even the quiet huskies seemed pleased with the snow.',
+  },
+  {
+    id: 'east-gallery',
+    targetX: 5.1,
+    pauseSec: 28,
+    line: 'Good winter light keeps a hall calm. The cedar floor still smells faintly of resin after all these years.',
+  },
+  {
+    id: 'bell-window',
+    targetX: 0.55,
+    pauseSec: 32,
+    ringBell: true,
+    line: 'Listen — the city bell is ringing for evening prayers. Everything above the clouds keeps tidy hours.',
+  },
+  {
+    id: 'west-gifts',
+    targetX: -4.2,
+    pauseSec: 28,
+    line: 'Every parcel down there goes to a proper name on the sheet. Nothing is forgotten once it is written.',
+  },
+  {
+    id: 'past-door',
+    targetX: -9.8, // Walks right past sideDoorX (-7.6) at 1.45 m/s with ZERO dialogue change!
+    pauseSec: 26,
+    line: 'We blend spruce needles into the tea this time of year. Keeps the throat clear through the dry cold.',
+  },
+  {
+    id: 'west-return',
+    targetX: -3.2,
+    pauseSec: 26,
+    line: 'The valley looks very small from the terrace, does it not? Every lantern finds its place before dark.',
+  },
+  {
+    id: 'gift',
+    targetX: 0.55,
+    pauseSec: 30,
+    givesGift: true,
+    line: 'Before you take the sleigh back down, keep this small pin for your coat. Red wool wears the longest.',
+  },
+];
+
+// Ask about the camp: always answers kindly, strictly in the past tense (Section 8.5).
+export const SANTA_CAMP_REPLIES = [
+  'They were very happy here. Good warm soup, steady timber, and honest work from dusk until morning.',
+  'Everyone who stayed left with a warm coat and good boots. They were fond of the quiet hills.',
+];

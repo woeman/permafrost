@@ -16,6 +16,7 @@ import { createPeople, makeFaceMarks } from './people.js';
 import { createTownVisuals, TOWN_CENTER } from './town.js';
 import { campLitLamps } from './rules.js';
 import { RESIDENTS } from '../content/residents.js';
+import { HALL_SPEEDS, HALL_LANDMARKS, HALL_TOUR, santaPaceAt } from '../content/talk.js';
 
 export const DAY = STYLES.find(s => s.id === 'woodcut');
 export const NIGHT = MOODS.night;
@@ -389,6 +390,21 @@ function makeLandmarks(scene, style, isPhone) {
   const fire = get('fire', lod).build(fireStyle);
   fire.position.set(PLACES.settlement.x, h(PLACES.settlement.x, PLACES.settlement.z) - 0.04, PLACES.settlement.z);
   scene.add(fire);
+
+  // Quiet wooden mailbox right beside Your Settlement fire (-153.2, 474.5) for the thank-you card
+  {
+    const mbx = PLACES.settlement.x + 6.8, mbz = PLACES.settlement.z - 5.5, mby = h(mbx, mbz);
+    const mk = new Kit();
+    mk.add('wood', tube([[0, -0.3, 0], [0.02, 0.55, 0], [0, 1.25, 0]], 0.06, 7, 6));
+    mk.add('wood2', ex(arch(0.36, 0.34), 0.62, { bevel: 0.03, n: 8 }), { p: [0, 1.22, 0] });
+    mk.add('snow', ball(0.24, 7), { p: [0, 1.56, 0], s: [0.95, 0.32, 1.45] });
+    mk.add('iron', tube([[0.21, 1.32, 0.1], [0.22, 1.72, 0.1]], 0.016, 4, 5));
+    mk.add('gold', ex(arch(0.16, 0.14), 0.03, { n: 5 }), { p: [0.22, 1.66, 0.16], r: [0, Math.PI / 2, 0] });
+    const mb = mk.build(style, { shadow: false });
+    mb.position.set(mbx, mby, mbz);
+    mb.rotation.y = -0.7;
+    scene.add(mb);
+  }
 
   // Five bunkers on Bunker Row (instanced in 1 group)
   const bunkerMesh = get('bunker', lod).build(style, { count: BUNKERS.length, shadow: false });
@@ -920,6 +936,320 @@ function createBunkerScene(style, isPhone) {
   };
 }
 
+// Santa's Hall (Milestone 7) — adapted directly from santa() in art-direction/js/scenes.js.
+// Includes: arched mullioned window, red rug, pine garland, candelabra, gifts, one closed side door,
+// the spare red coat hanging on a brass hook (E does nothing), Santa (eyes shut, back always to glass),
+// his glass reflection (eyes WIDE OPEN, facing you), and the slow line of trudging workers outside.
+// Nothing in this scene moves faster than Santa's normal walking pace (1.30 m/s).
+function createSantaHall(style, isPhone) {
+  const scene = new THREE.Scene();
+  const lo = isPhone;
+  const n = lo ? 10 : 24;
+  const lod = lo ? 'lo' : 'hi';
+  const k = new Kit();
+
+  const dome = sky(style, 'santa');
+  scene.add(dome);
+  scene.fog = new THREE.Fog(dome.userData.hor, 65, 320);
+
+  const R = 3.05, spring = 4.1, Z = -3.2;
+  // Great rear gallery wall with the arched window cutout (spans x in [-16, 16] for the full tour)
+  k.add('wall', ex(s => {
+    s.moveTo(-16, -0.1); s.lineTo(-16, 11.5); s.lineTo(16, 11.5); s.lineTo(16, -0.1); s.closePath();
+    const q = new THREE.Path();
+    q.moveTo(-R, 0.85); q.lineTo(-R, spring); q.absarc(0, spring, R, Math.PI, 0, true); q.lineTo(R, 0.85); q.closePath();
+    s.holes.push(q);
+  }, 0.5, { n }), { p: [0, 0, Z - 0.25] });
+  // Window arch gilding, sill, radial and grid iron mullions
+  k.add('gold', ring(R + 0.12, 0.11, n * 2, Math.PI), { p: [0, spring, Z + 0.05] });
+  for (const s of [1, -1]) k.add('gold', cyl(0.11, 0.11, spring - 0.85, 8), { p: [s * (R + 0.12), (spring + 0.85) / 2, Z + 0.05] });
+  k.add('wood', new THREE.CapsuleGeometry(0.16, R * 2 + 0.7, 3, 8), { p: [0, 0.85, Z + 0.12], r: [0, 0, Math.PI / 2] });
+  for (const r of [1.05, 2.05]) k.add('iron', ring(r, 0.035, n * 2, Math.PI, 5), { p: [0, spring, Z] });
+  for (let i = 0; i <= 8; i++) {
+    const a = i * Math.PI / 8;
+    k.add('iron', tube([[Math.cos(a) * 0.35, spring + Math.sin(a) * 0.35, Z], [Math.cos(a) * R, spring + Math.sin(a) * R, Z]], 0.035, 2, 5));
+  }
+  k.add('iron', ring(0.35, 0.05, 14, Math.PI, 5), { p: [0, spring, Z] });
+  for (let i = -2; i < 3; i++) k.add('iron', cyl(0.035, 0.035, spring - 0.85, 5), { p: [i * R / 2.5, (spring + 0.85) / 2, Z] });
+  for (const y of [1.95, 3.05, spring]) k.add('iron', cyl(0.035, 0.035, R * 2, 5), { p: [0, y, Z], r: [0, 0, Math.PI / 2] });
+
+  // Wide floor boards (smooth flattened capsules matching scenes.js!)
+  for (let i = 0; i < 34; i++) {
+    k.add(i % 2 ? 'wood' : 'wood2', new THREE.CapsuleGeometry(0.5, 20, 2, 6), {
+      p: [-13.2 + i * 0.8, -0.06, 3.5], r: [Math.PI / 2, 0, 0], s: [0.92, 1, 0.12],
+    });
+  }
+  // Red rug & brass ring (documented in red.js)
+  k.add('red', cyl(2.35, 2.35, 0.05, n * 2), { p: [0.55, 0.025, 0.7], s: [1.25, 1, 1] });
+  k.add('gold', ring(2.15, 0.035, n * 2, TAU, 5), { p: [0.55, 0.055, 0.7], r: [Math.PI / 2, 0, 0], s: [1.25, 1, 1] });
+
+  // Columns framing the great window and western/eastern gallery bays
+  for (const cx of [-11.0, -4.4, 4.4, 9.2]) {
+    k.add('stone', turned([[0.62, 0], [0.62, 0.2], [0.46, 0.35], [0.42, 0.5], [0.36, 4.6], [0.5, 4.85], [0.6, 5.1], [0.6, 5.4], [0, 5.4]], n), { p: [cx, 0, Z + 0.7] });
+    k.add('gold', ring(0.4, 0.06, n), { p: [cx, 4.65, Z + 0.7], r: [Math.PI / 2, 0, 0] });
+  }
+
+  // Evergreen garland above the window with gold & red baubles (red.js)
+  const gSteps = lo ? 26 : 42;
+  for (let i = 0; i <= gSteps; i++) {
+    const u = (i / gSteps) * 2 - 1;
+    const x = u * 4.2, y = 7.55 - Math.pow(Math.cos(u * Math.PI * 1.5), 2) * 0.5 - Math.abs(u) * 2.35, z = Z + 0.55;
+    k.add('pine', new THREE.ConeGeometry(0.24, 0.55, 6), { p: [x, y, z], r: [hash(i) * 2 - 1, hash(i, 2) * 6, 1.4 + hash(i, 3)] });
+    if (i % 4 === 0) k.add(i % 8 ? 'gold' : 'red', ball(0.11, 8), { p: [x, y - 0.16, z + 0.22] });
+    if (i % 4 === 2) k.add('lamp', ball(0.045, 6), { p: [x, y + 0.02, z + 0.26] });
+  }
+
+  // Twin three-branch brass candelabra
+  for (const s of [1, -1]) {
+    k.add('gold', turned([[0.3, 0], [0.28, 0.06], [0.07, 0.16], [0.045, 0.4], [0.08, 0.8], [0.04, 1.2], [0.05, 1.75], [0.16, 1.85]], n), { p: [s * 3.3, 0, -1.4] });
+    for (let i = -1; i < 2; i++) {
+      k.add('gold', tube([[0, 1.6, 0], [i * 0.16 + 0.001, 1.55, 0], [i * 0.28, 1.85, 0]], 0.025, 6, 5), { p: [s * 3.3, 0, -1.4] });
+      k.add('paper', cyl(0.035, 0.04, 0.3, 8), { p: [s * 3.3 + i * 0.28, 2.02, -1.4] });
+      k.add('lamp', turned([[0, 0], [0.03, 0.03], [0.018, 0.09], [0, 0.14]], 7), { p: [s * 3.3 + i * 0.28, 2.19, -1.4] });
+    }
+  }
+
+  // Stacked wrapped presents beside the window sill
+  [[-2.2, 0, -1.7, 1.7, 0.3], [-2.95, 0, -2.2, 2.2, -0.2], [-2.35, 0.82, -1.85, 1.2, 0.8],
+   [2.45, 0, -2.0, 1.8, -0.3], [2.5, 0.87, -2.0, 1.1, 0.5], [-3.1, 1.05, -2.2, 1.1, 0.4]]
+    .forEach(([x, y, z, s, r]) => k.use(get('gift', 'lo'), { p: [x, y, z], s, r: [0, r, 0] }));
+
+  // One closed heavy iron-bound side door on the west wall (x = -7.6) — unmarked; he walks past it at 1.45 m/s!
+  const dx = HALL_LANDMARKS.sideDoorX;
+  k.add('wood', ex(arch(1.45, 2.55), 0.22, { n: 8 }), { p: [dx, 0, Z + 0.12] });
+  k.add('iron', ring(0.76, 0.055, 14, Math.PI), { p: [dx, 1.82, Z + 0.25] });
+  for (const hy of [0.65, 1.45, 2.05]) k.add('iron', cyl(0.04, 0.04, 1.25, 5), { p: [dx, hy, Z + 0.25], r: [0, 0, Math.PI / 2] });
+  k.add('iron', ring(0.11, 0.025, 10), { p: [dx + 0.45, 1.15, Z + 0.28] });
+
+  // The spare red coat hanging quietly on a brass hook on the east wall (x = +5.8, OPEN.chair = null -> E does nothing!)
+  const cx = HALL_LANDMARKS.coatHookX;
+  k.add('gold', cyl(0.12, 0.12, 0.04, 10), { p: [cx, 2.05, Z + 0.08], r: [Math.PI / 2, 0, 0] });
+  k.add('gold', tube([[cx, 2.05, Z + 0.08], [cx, 1.98, Z + 0.26], [cx, 2.12, Z + 0.3]], 0.022, 8, 5));
+  k.add('red', turned([[0.05, 1.88], [0.24, 1.72], [0.34, 1.1], [0.46, 0.18], [0.44, 0.14], [0, 0.14]], 12), { p: [cx, 0.12, Z + 0.28], s: [1, 1, 0.48] });
+  k.add('furw', ring(0.45, 0.065, 14), { p: [cx, 0.28, Z + 0.28], r: [Math.PI / 2, 0, 0], s: [1, 0.48, 1] });
+  k.add('furw', ring(0.14, 0.055, 12), { p: [cx, 1.92, Z + 0.28], r: [Math.PI / 2, 0, 0], s: [1, 0.65, 1] });
+  for (const s of [1, -1]) {
+    k.add('red', new THREE.CapsuleGeometry(0.095, 0.72, 3, 7), { p: [cx + s * 0.34, 1.25, Z + 0.28], r: [0, 0, s * 0.12] });
+  }
+
+  scene.add(k.build(style, { shadow: false }));
+
+  // Santa (`him`): red coat, bell-keyhole buckle, keys half-hidden under coat, scrolled list, smiling SHUT eyes.
+  // Back is ALWAYS to the window wall (Z = -3.2)!
+  const him = new THREE.Group();
+  const head = new THREE.Group();
+  him.position.set(HALL_LANDMARKS.windowX, 0.05, 0.25);
+  him.add(get('santaBody', lod).build(style, { shadow: false }));
+  head.position.set(0, 1.78, 0.06);
+  head.scale.setScalar(1.12);
+  head.add(get('santaHead', lod).build(style, { shadow: false }));
+  him.add(head);
+  scene.add(him);
+
+  // His glass reflection (`ghost`): faces YOU out of the arched window with WIDE-OPEN watching eyes!
+  // Rendered on layer 1 (glassy without thick outer outline) with crisp dark ink pupils so it reads cleanly at 390 px!
+  const ghost = new THREE.Group();
+  ghost.position.set(-1.08, 0.42, Z - 0.52);
+  ghost.scale.setScalar(1.06);
+  const gb = get('santaBody', 'lo').build(style, { shadow: false });
+  const gh = get('santaHeadAwake', 'lo').build(style, { shadow: false });
+  gh.position.set(0, 1.78, 0.06);
+  gh.scale.setScalar(1.16);
+  ghost.add(gb, gh);
+  for (const part of [gb, gh]) {
+    for (const m of [...part.children]) {
+      const depth = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ colorWrite: false, side: 2, transparent: true }));
+      depth.renderOrder = 20; depth.layers.set(1); part.add(depth);
+      m.material = m.name === 'glow'
+        ? new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.92, fog: false })
+        : new THREE.MeshLambertMaterial({ vertexColors: true, side: 2, transparent: true, opacity: 0.72, fog: false });
+      m.renderOrder = 21; m.layers.set(1);
+    }
+  }
+  // Crisp open eyes & dark ink irises on the reflection so the awake gaze reads cleanly even on 390 px phones!
+  const eyeMat = new THREE.MeshBasicMaterial({ color: '#131112', transparent: true, opacity: 0.96, fog: false });
+  const scleraMat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.95, fog: false });
+  for (const s of [1, -1]) {
+    const scl = new THREE.Mesh(ball(0.042, 8), scleraMat);
+    scl.position.set(s * 0.074, 0.268, 0.205);
+    scl.scale.set(1.2, 0.85, 0.45);
+    scl.renderOrder = 22; scl.layers.set(1);
+    gh.add(scl);
+
+    const pupil = new THREE.Mesh(ball(0.021, 8), eyeMat);
+    pupil.position.set(s * 0.074, 0.268, 0.222);
+    pupil.renderOrder = 23; pupil.layers.set(1);
+    gh.add(pupil);
+
+    const lid = new THREE.Mesh(ring(0.044, 0.008, 10, Math.PI), eyeMat);
+    lid.position.set(s * 0.074, 0.268, 0.214);
+    lid.renderOrder = 23; lid.layers.set(1);
+    gh.add(lid);
+  }
+  scene.add(ghost);
+
+  // Outside the window: rolling snow, rigid rows of dark camp sheds, smoking chimneys, slow line of workers, distant ICE WALL!
+  const outH = (x, z) => -2.2 + smooth(-34, -150, z) * 9 + smooth(-150, -240, z) * 14 + smooth(40, 110, Math.abs(x)) * 8
+    + Math.sin(x * 0.04) * Math.cos(z * 0.04) * 1.4;
+  {
+    const nx = lo ? 36 : 64, nz = lo ? 26 : 44;
+    const g = new THREE.PlaneGeometry(240, 250, nx, nz);
+    g.rotateX(-Math.PI / 2);
+    const p = g.attributes.position;
+    const cc = new Float32Array(p.count * 3);
+    const A = style.colour('snow'), B = style.colour('snowD');
+    for (let i = 0; i < p.count; i++) {
+      const wx = p.getX(i), wz = p.getZ(i) - 132;
+      const wy = outH(wx, wz);
+      p.setXYZ(i, wx, wy, wz);
+      const s = clamp(0.15 + smooth(-25, -180, wz) * 0.35);
+      cc[i * 3] = mix(A.r, B.r, s); cc[i * 3 + 1] = mix(A.g, B.g, s); cc[i * 3 + 2] = mix(A.b, B.b, s);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cc, 3));
+    g.computeVertexNormals();
+    const gm = new THREE.Mesh(g, style.material('ground'));
+    scene.add(gm);
+  }
+  {
+    const camp = new Kit();
+    for (let r = 0; r < 6; r++) for (let c = -3; c < 4; c++) {
+      if ((r + c) % 5 === 4) continue;
+      const x = c * 13.5 + (r % 2) * 5, z = -44 - r * 17;
+      camp.use(get('shed', 'lo'), { p: [x, outH(x, z), z], r: [0, 0.04 * c, 0], s: 1.05 });
+      if ((r * 3 + c) % 4 === 0) {
+        camp.add('shed', turned([[1.3, 0], [0.95, 6], [0.8, 15], [1.0, 15.4]], 9), { p: [x + 7, outH(x, z), z - 5] });
+        camp.add('furnace', cyl(0.75, 0.75, 0.3, 8), { p: [x + 7, outH(x, z) + 15.4, z - 5] });
+      }
+    }
+    scene.add(camp.build(style, { shadow: false }));
+  }
+
+  // Slow line of trudging workers visible directly through the window panes (speed = 0.52 m/s < 1.30 m/s!)
+  const NW = lo ? 24 : 38;
+  const men = get('worker', 'lo').build(style, { count: NW, shadow: false });
+  men.children.forEach(m => { m.castShadow = false; });
+  scene.add(men);
+
+  // Distant ICE WALL skyline visible through the upper arch of the window
+  {
+    const wk = new Kit();
+    const wallSpan = 260;
+    const wg = new THREE.PlaneGeometry(wallSpan, 56, lo ? 32 : 56, 4);
+    const wp = wg.attributes.position;
+    const wc = new Float32Array(wp.count * 3);
+    const ic = style.colour('ice'), icD = style.colour('iceD');
+    for (let i = 0; i < wp.count; i++) {
+      const wx = wp.getX(i), wy = wp.getY(i) + 24;
+      const topBump = Math.sin(wx * 0.07) * 5 + Math.cos(wx * 0.19) * 2.5;
+      wp.setXYZ(i, wx, wy > 46 ? wy + topBump : wy, -195);
+      const q = clamp((wy / 56) * 0.7 + 0.15);
+      wc[i * 3] = mix(icD.r, ic.r, q); wc[i * 3 + 1] = mix(icD.g, ic.g, q); wc[i * 3 + 2] = mix(icD.b, ic.b, q);
+    }
+    wg.setAttribute('color', new THREE.BufferAttribute(wc, 3));
+    wg.computeVertexNormals();
+    scene.add(new THREE.Mesh(wg, style.material('ice')));
+    for (const tx of [-85, -36, 36, 85]) wk.use(get('tower', 'lo'), { p: [tx, 46, -192], s: 1.9 });
+    scene.add(wk.build(style, { shadow: false }));
+  }
+
+  // Slow rising smoke & slow falling snow (both strictly < 1.30 m/s!)
+  const smoke = specks(lo ? 40 : 72, style.colour('cloudS').clone().multiplyScalar(0.9));
+  const snow = specks(lo ? 55 : 95, style.colour('snow').clone());
+  scene.add(smoke, snow);
+
+  // Calm, moody hall lighting matching santa() in art-direction/js/scenes.js (woodcut Day has warm = 0 -> rich slate walls & crisp ink contrast!)
+  scene.add(new THREE.HemisphereLight('#c8c8c8', '#5a5a5a', 0.58));
+  const keyLight = new THREE.DirectionalLight('#ffffff', 2.2);
+  keyLight.position.set(-5.5, 7.5, 9.5);
+  scene.add(keyLight);
+  const candles = [];
+
+  // Tour state (8 unhurried beats across ~4 minutes; advances smoothly or on E!)
+  const tour = {
+    step: 0,
+    x: HALL_LANDMARKS.windowX,
+    speed: HALL_SPEEDS.santaNormal,
+    pauseElapsed: 0,
+    active: false,
+    campAskedCount: 0,
+    lastBellStep: -1,
+    giftGiven: false,
+  };
+
+  function resetTour(fromStart = true) {
+    if (fromStart) {
+      tour.step = 0;
+      tour.x = HALL_LANDMARKS.windowX;
+      tour.pauseElapsed = 0;
+      tour.lastBellStep = -1;
+    }
+    tour.active = true;
+  }
+
+  function update(t, dt, reducedMotion = false) {
+    const beat = HALL_TOUR[tour.step] || HALL_TOUR[HALL_TOUR.length - 1];
+    const dxTo = beat.targetX - tour.x;
+    const pace = santaPaceAt(tour.x); // 1.30 m/s everywhere EXCEPT 1.45 m/s past the closed side door!
+    tour.speed = Math.abs(dxTo) > 0.04 ? pace : 0;
+    if (Math.abs(dxTo) > 0.04) {
+      const move = Math.min(Math.abs(dxTo), pace * dt);
+      tour.x += Math.sign(dxTo) * move;
+    } else {
+      tour.pauseElapsed += dt;
+    }
+
+    // Santa's back is ALWAYS to the window wall (Z = -3.2); gentle calm breathing & slight turn away from glass
+    const stepBob = tour.speed > 0.1 ? Math.abs(Math.sin(t * 4.2)) * 0.035 : Math.sin(t * 1.1) * 0.006;
+    him.position.set(tour.x, 0.05 + stepBob, 0.25);
+    him.rotation.y = -0.16 + Math.sin(t * 0.35) * 0.025;
+    head.rotation.set(-0.04 + Math.sin(t * 0.45) * 0.02, -0.05, 0.02, 'YXZ');
+
+    // Reflection stays cleanly centered inside a window pane (clear of mullions), eyes WIDE OPEN facing you!
+    ghost.position.set(clamp(tour.x - 1.24, -1.35, 1.35), 0.44, Z - 0.52);
+    ghost.rotation.y = 0.16 + Math.sin(t * 0.12) * 0.03;
+
+    // Marching workers outside window: span = 96 m, speed = 0.52 m/s (<< 1.30 m/s!)
+    const span = 96;
+    const rate = HALL_SPEEDS.workerMarch / span;
+    for (let i = 0; i < NW; i++) {
+      const u = (i / NW + t * rate) % 1;
+      const wx = mix(-span / 2, span / 2, u);
+      const wz = -25.5 - (i % 2) * 2.4 - Math.sin(wx * 0.07) * 2.5;
+      const stepY = Math.abs(Math.sin(t * 2.2 + i)) * 0.06;
+      place(men, i, [wx, outH(wx, wz) + stepY + 1.15, wz], Math.PI / 2, 1.32);
+    }
+    for (const c of men.children) c.instanceMatrix.needsUpdate = true;
+
+    // Slow smoke & snow outside window (strictly < 1.30 m/s!)
+    const smokeRate = HALL_SPEEDS.smokeRise / 22;
+    smoke.fill(i => {
+      const a = (t * smokeRate + hash(i, 1)) % 1;
+      const c = i % 6;
+      const sx = [-34, -7, 20, -20, 12, 40][c] + a * 9;
+      const sz = [-48, -80, -64, -98, -50, -86][c];
+      return [sx + Math.sin(i + t * 0.2) * a * 2.5, 15 + a * 22, sz, 1.4 + a * 8.5, 0.38 * (1 - a) * smooth(0, 0.1, a)];
+    });
+    snow.fill(i => {
+      if (reducedMotion) return [0, -50, -20, 0, 0];
+      const v = HALL_SPEEDS.snowFall * (0.65 + hash(i, 3) * 0.55);
+      return [(hash(i, 1) - 0.5) * 24 + Math.sin(t * 0.35 + i) * 0.45, 9 - ((t * v + hash(i, 4) * 12) % 12), -5 - hash(i, 2) * 14, 0.05 + hash(i, 5) * 0.04, 0.8];
+    });
+    candles.forEach((l, i) => {
+      l.intensity = [26, 26, 16][i] * (1 + Math.sin(t * 6 + i * 3) * 0.03);
+    });
+  }
+
+  return {
+    scene,
+    him,
+    ghost,
+    tour,
+    resetTour,
+    update,
+    sunDir: V(0, 0.35, -1).normalize(),
+  };
+}
+
 export function createWorld(isPhone) {
   const lod = isPhone ? 'lo' : 'hi';
   const scene = new THREE.Scene();
@@ -987,9 +1317,11 @@ export function createWorld(isPhone) {
   sledGroup.add(riderMusher);
   const updateRiderScarf = makeScarf(DAY, riderMusher, [0, 1.38, -0.1]);
 
-  // Round warm underground bunker salon (activated cleanly on entering any of the 5 bunkers)
+  // Round warm underground bunker salon & Santa's Hall above the clouds
   const bunkerInterior = createBunkerScene(DAY, isPhone);
+  const santaHall = createSantaHall(DAY, isPhone);
   let activeBunker = null; // null | RESIDENT object
+  let inSantaHall = false;
   const interiorPlayer = { x: 0, z: 3.6, yaw: Math.PI };
 
   // Separate skier & walking musher actors (shown when mode === 'skis' or 'foot')
@@ -1152,7 +1484,6 @@ export function createWorld(isPhone) {
     domes.clouds.visible = skyKey === 'clouds';
     domes.night.visible = skyKey === 'night';
     domes.storm.visible = skyKey === 'storm';
-    world.sunDir = domes[skyKey].userData.dir;
     sun.intensity = st.light.sunI;
     hemi.intensity = st.light.hemi;
     scene.fog.color.copy(domes[skyKey].userData.hor);
@@ -1169,14 +1500,16 @@ export function createWorld(isPhone) {
   let lastPoolX = -1e9, lastPoolZ = -1e9;
 
   const world = {
-    get scene() { return activeBunker ? bunkerInterior.scene : scene; },
+    get scene() { return inSantaHall ? santaHall.scene : (activeBunker ? bunkerInterior.scene : scene); },
     outdoorScene: scene,
     camera,
     style: DAY,
     mood: 'day',
-    sunDir: domes.day.userData.dir,
-    get inside() { return !!activeBunker; },
+    get sunDir() { return inSantaHall ? santaHall.sunDir : domes[(currentMood === 'day' && useCloudDome) ? 'clouds' : currentMood].userData.dir; },
+    get inside() { return !!(activeBunker || inSantaHall); },
     get activeBunker() { return activeBunker; },
+    get inSantaHall() { return inSantaHall; },
+    santaHall,
     interiorPlayer,
     get trees() { return activeTrees; },
     allLamps,
@@ -1187,6 +1520,7 @@ export function createWorld(isPhone) {
     applyMood,
     setCloudDome,
     enterBunker(resident) {
+      inSantaHall = false;
       activeBunker = resident;
       bunkerInterior.setResident(resident);
       interiorPlayer.x = 0;
@@ -1197,6 +1531,29 @@ export function createWorld(isPhone) {
       const was = activeBunker;
       activeBunker = null;
       return was;
+    },
+    enterSantaHall(fromStart = true) {
+      activeBunker = null;
+      inSantaHall = true;
+      interiorPlayer.x = 0.0;
+      interiorPlayer.z = HALL_LANDMARKS.doorwayZ;
+      interiorPlayer.yaw = Math.PI;
+      santaHall.resetTour(fromStart);
+      applyMood('day');
+    },
+    exitSantaHall() {
+      const was = inSantaHall;
+      inSantaHall = false;
+      return was;
+    },
+    nearHallDoor(player) {
+      if (player.mode !== 'terrace') return false;
+      // Front face of the middle drum at world (0, 325, 620 - 16.0) = (0, 325, 604)
+      return Math.hypot(player.x - CLOUD_DECK.cityX, player.z - (CLOUD_DECK.cityZ - 16.5)) < 6.2;
+    },
+    nearMailbox(player) {
+      if (player.mode === 'flying' || player.mode === 'terrace') return false;
+      return Math.hypot(player.x - (PLACES.settlement.x + 6.8), player.z - (PLACES.settlement.z - 5.5)) < 6.5;
     },
     nearestBunker(player, maxDist = 13.5) {
       let best = null, bestD = maxDist;
@@ -1218,6 +1575,7 @@ export function createWorld(isPhone) {
       skyLayer.group.visible = true;
       reindeerTeam.team.visible = true;
       renderer.compile(scene, camera);
+      renderer.compile(santaHall.scene, camera);
       skyLayer.group.visible = sv;
       reindeerTeam.team.visible = rv;
     },
@@ -1256,6 +1614,10 @@ export function createWorld(isPhone) {
       if (rules) {
         town.update(t, dt, rules);
         landmarks.updateCampLamps(campLitLamps(rules));
+      }
+      if (inSantaHall) {
+        santaHall.update(t, dt, reducedMotion);
+        return;
       }
       if (activeBunker) {
         bunkerInterior.host.rotation.y = Math.atan2(interiorPlayer.x - 0.35, interiorPlayer.z + 2.0);

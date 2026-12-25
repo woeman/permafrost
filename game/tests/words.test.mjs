@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { NEIGHBOURS, CAMP_WORKERS } from '../content/talk.js';
+import { NEIGHBOURS, CAMP_WORKERS, HALL_TOUR, SANTA_CAMP_REPLIES, MAILBOX_CARD, santaMemoryLine } from '../content/talk.js';
 import { RESIDENTS } from '../content/residents.js';
 import { ERRANDS } from '../content/errands.js';
+import { ITEMS } from '../content/things.js';
 import { SMALL_FINDS } from '../js/land.js';
 
 // American spellings disallowed across all player-facing prose (Australian spelling required).
@@ -24,6 +25,27 @@ const FORBIDDEN_SPEECH = [
   'system', 'systems', 'systemic',
   'oppress', 'oppressed', 'oppression',
   'complicit',
+];
+
+// Milestone 7 check: NO player-facing text may mention or confirm any of the Santa signs.
+const FORBIDDEN_SIGN_MENTIONS = [
+  'reflection',
+  'eyes open',
+  'eyes shut',
+  'awake',
+  'naughty list',
+  'debt',
+  'debts',
+  'handwriting',
+  'keys behind',
+  'behind his back',
+  'shift change',
+  'walks faster',
+  'past tense',
+  'he knows',
+  'in on it',
+  'refuses to look',
+  'pretends not to look',
 ];
 
 function wordsOf(str) {
@@ -59,6 +81,17 @@ function collectAllSpeech() {
   for (const f of SMALL_FINDS) {
     if (f.line) lines.push({ src: `find:${f.id}`, text: f.line });
   }
+  for (const b of HALL_TOUR) {
+    if (b.line) lines.push({ src: `hallTour:${b.id}`, text: b.line });
+  }
+  for (let i = 0; i < SANTA_CAMP_REPLIES.length; i++) {
+    lines.push({ src: `santaCamp:${i}`, text: SANTA_CAMP_REPLIES[i] });
+  }
+  lines.push({ src: 'mailboxCard', text: MAILBOX_CARD.line });
+  lines.push({ src: 'santaMemory:finds', text: santaMemoryLine({ discoveredFinds: new Set(['a']), settlement: { buildings: [] }, errands: { done: [] } }) });
+  lines.push({ src: 'santaMemory:town', text: santaMemoryLine({ discoveredFinds: new Set(), settlement: { buildings: [1, 2, 3, 4] }, errands: { done: [] } }) });
+  lines.push({ src: 'santaMemory:errands', text: santaMemoryLine({ discoveredFinds: new Set(), settlement: { buildings: [] }, errands: { done: [1, 2, 3] } }) });
+  lines.push({ src: 'santaMemory:default', text: santaMemoryLine({ discoveredFinds: new Set(), settlement: { buildings: [] }, errands: { done: [] } }) });
   return lines;
 }
 
@@ -96,6 +129,20 @@ test('no preachy or theme-explaining words appear in speech', () => {
   for (const { src, text } of collectAllSpeech()) {
     for (const tok of tokensOf(text)) {
       assert.ok(!badSet.has(tok), `Forbidden word "${tok}" in ${src}: "${text}"`);
+    }
+  }
+});
+
+test('no player-facing text or item note mentions any of the Santa signs', () => {
+  const allTexts = [
+    ...collectAllSpeech(),
+    ...Object.values(ITEMS).map(it => ({ src: `item:${it.id}`, text: `${it.name} ${it.note}` })),
+    ...ERRANDS.map(e => ({ src: `errandTitle:${e.id}`, text: e.title })),
+  ];
+  for (const { src, text } of allTexts) {
+    const lower = String(text).toLowerCase();
+    for (const phrase of FORBIDDEN_SIGN_MENTIONS) {
+      assert.ok(!lower.includes(phrase), `Santa sign leaked ("${phrase}") in ${src}: "${text}"`);
     }
   }
 });

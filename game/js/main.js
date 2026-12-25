@@ -17,6 +17,7 @@ import {
   interactWorker, noticingLevel,
 } from './rules.js';
 import { RESIDENTS } from '../content/residents.js';
+import { HALL_TOUR, HALL_SPEEDS, HALL_LANDMARKS, SANTA_CAMP_REPLIES, MAILBOX_CARD, santaMemoryLine } from '../content/talk.js';
 import { TOWN_CENTER } from './town.js';
 import { PROPOSALS, OPEN } from './open.js';
 import { loadSave, writeSave } from './save.js';
@@ -143,12 +144,54 @@ function interactResident(res) {
   strips.showErrandOffer(res, err);
 }
 
+function presentSantaBeat(step) {
+  const idx = clamp(step, 0, HALL_TOUR.length - 1);
+  const beat = HALL_TOUR[idx];
+  const line = beat.dynamic ? santaMemoryLine(rules) : beat.line;
+  if (beat.ringBell && world.santaHall.tour.lastBellStep !== idx) {
+    world.santaHall.tour.lastBellStep = idx;
+    playLowBell();
+  }
+  if (beat.givesGift && !rules.santaGiftReceived) {
+    rules.santaGiftReceived = true;
+    addItem(rules, 'redPin', 1);
+    playLowBell();
+    persist();
+  }
+  strips.showSpeech('Santa', line, Math.max(9, beat.pauseSec - 1), null, 'E continue · C ask about camp');
+}
+
+function askSantaAboutCamp() {
+  const line = SANTA_CAMP_REPLIES[rules.santaCampAsked % SANTA_CAMP_REPLIES.length];
+  rules.santaCampAsked++;
+  persist();
+  strips.showSpeech('Santa', line, 7.5, null, 'E continue · B leave');
+}
+
 function handleActionKey() {
   if (strips.hasErrandOffer()) {
     const offer = strips.clearErrandOffer();
     acceptErrand(rules, offer.errand.id);
     persist();
     strips.showSpeech(offer.resident.name, offer.errand.progress, 4.2);
+    return;
+  }
+  if (world.inSantaHall) {
+    // Section 10 (OPEN.chair = null): The coat hangs on its hook. E does nothing.
+    const nearCoat = Math.hypot(world.interiorPlayer.x - HALL_LANDMARKS.coatHookX, world.interiorPlayer.z - (-2.6)) < 2.2;
+    if (nearCoat && OPEN.chair === null) return;
+    if (world.interiorPlayer.z > 6.6) {
+      world.exitSantaHall();
+      camState.initialized = false;
+      strips.hideSpeech();
+      return;
+    }
+    const tour = world.santaHall.tour;
+    if (tour.step < HALL_TOUR.length - 1) {
+      tour.step++;
+      tour.pauseElapsed = 0;
+    }
+    presentSantaBeat(tour.step);
     return;
   }
   if (world.activeBunker) {
@@ -175,6 +218,15 @@ function handleActionKey() {
     return;
   }
   if (player.mode === 'terrace') {
+    if (world.nearHallDoor(player)) {
+      auto.active = false;
+      world.enterSantaHall(true);
+      rules.santaVisited = true;
+      camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
+      presentSantaBeat(0);
+      persist();
+      return;
+    }
     const dSled = Math.hypot(player.x - (CLOUD_DECK.cityX + 9.5), player.z - (CLOUD_DECK.cityZ - 17.2));
     if (dSled < 7.5) {
       startFlying(player, { x: CLOUD_DECK.cityX + 18, y: CLOUD_DECK.cityY + 8, z: CLOUD_DECK.cityZ - 26, yaw: -2.2 });
@@ -218,6 +270,13 @@ function handleActionKey() {
     } else {
       strips.showSpeech('Noticeboard', 'Hands available. Warm soup is laid out by the hall door.', 3.8);
     }
+    return;
+  }
+
+  if (world.nearMailbox(player) && player.speed < 6.0) {
+    rules.mailboxRead = true;
+    persist();
+    strips.showSpeech(MAILBOX_CARD.sender, MAILBOX_CARD.line, 6.5);
     return;
   }
 
@@ -315,7 +374,11 @@ function bindKeyboard() {
 
     if (k === 'b' && !strips.isMenuOpen() && !strips.isGathering() && !strips.isMapOpen() && !strips.isPackOpen()) {
       e.preventDefault();
-      if (world.activeBunker) {
+      if (world.inSantaHall) {
+        world.exitSantaHall();
+        camState.initialized = false;
+        strips.hideSpeech();
+      } else if (world.activeBunker) {
         world.exitBunker();
         camState.initialized = false;
         strips.hideSpeech();
@@ -402,6 +465,10 @@ function bindKeyboard() {
     }
     if (k === 'c' && !strips.isMapOpen() && !strips.isPackOpen()) {
       e.preventDefault();
+      if (world.inSantaHall) {
+        askSantaAboutCamp();
+        return;
+      }
       if (callDogs(player)) strips.showSpeech('The Team', 'Six heads lift across the snow and turn towards you.', 2.6);
       return;
     }
@@ -616,7 +683,26 @@ requestAnimationFrame(tick);
 
       let inp;
       player.gateOpen = !!rules.gateUnlocked;
-      if (world.activeBunker) {
+      if (world.inSantaHall) {
+        // Nothing in Santa's hall moves faster than Santa's 1.30 m/s walk!
+        const mvX = (held.has('d') || held.has('arrowright') ? 1 : 0) - (held.has('a') || held.has('arrowleft') ? 1 : 0);
+        const mvZ = (held.has('s') || held.has('arrowdown') ? 1 : 0) - (held.has('w') || held.has('arrowup') ? 1 : 0);
+        const mag = Math.hypot(mvX, mvZ) || 1;
+        const ip = world.interiorPlayer;
+        if (mvX !== 0 || mvZ !== 0) {
+          ip.x = clamp(ip.x + (mvX / mag) * HALL_SPEEDS.playerWalk * DT, -11.8, 10.5);
+          ip.z = clamp(ip.z + (mvZ / mag) * HALL_SPEEDS.playerWalk * DT, -1.6, 7.2);
+        }
+        // Unhurried automatic ~4-minute tour progression when standing calmly with him
+        const tour = world.santaHall.tour;
+        const beat = HALL_TOUR[tour.step];
+        if (beat && tour.pauseElapsed >= beat.pauseSec && tour.step < HALL_TOUR.length - 1) {
+          tour.step++;
+          tour.pauseElapsed = 0;
+          presentSantaBeat(tour.step);
+        }
+        inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
+      } else if (world.activeBunker) {
         const mvX = (held.has('d') || held.has('arrowright') ? 1 : 0) - (held.has('a') || held.has('arrowleft') ? 1 : 0);
         const mvZ = (held.has('s') || held.has('arrowdown') ? 1 : 0) - (held.has('w') || held.has('arrowup') ? 1 : 0);
         const ip = world.interiorPlayer;
@@ -718,16 +804,20 @@ requestAnimationFrame(tick);
     }
   }
 
-  const nearNeighbour = (world.activeBunker || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearest(player, 7.5);
-  const nearWorker = (world.activeBunker || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearestWorker(player, 7.5);
-  const nearBunker = (world.activeBunker || player.mode === 'flying' || player.mode === 'terrace') ? null : world.nearestBunker(player, 13.5);
-  const nearReindeer = !world.activeBunker && (rules.reindeerArrived || rules.gateUnlocked)
+  const nearNeighbour = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearest(player, 7.5);
+  const nearWorker = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearestWorker(player, 7.5);
+  const nearBunker = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.nearestBunker(player, 13.5);
+  const nearReindeer = !world.activeBunker && !world.inSantaHall && (rules.reindeerArrived || rules.gateUnlocked)
     && player.mode !== 'flying' && player.mode !== 'terrace'
     && Math.hypot(player.x - CLOUD_DECK.reindeerSpot.x, player.z - CLOUD_DECK.reindeerSpot.z) < 11.5;
+  const nearHallDoor = !world.inSantaHall && world.nearHallDoor(player);
+  const nearMailbox = !world.activeBunker && !world.inSantaHall && world.nearMailbox(player);
   updateCamera(world.camera, camState, player, readCameraControls(), dt, {
     reducedMotion: rules.reducedMotion,
     speaker: strips.getSpeaker(),
     insideBunker: world.activeBunker,
+    insideSantaHall: world.inSantaHall,
+    santaX: world.santaHall.tour.x,
     interiorPlayer: world.interiorPlayer,
     buildCursor: world.town.cursor.active ? { ...world.town.cursor, center: TOWN_CENTER } : null,
   });
@@ -738,9 +828,12 @@ requestAnimationFrame(tick);
     nearWorker,
     nearBunker,
     nearReindeer,
+    nearHallDoor,
+    nearMailbox,
     insideBunker: world.activeBunker,
+    inSantaHall: world.inSantaHall,
     interiorPlayer: world.interiorPlayer,
-    nearNoticeboard: !world.activeBunker && player.mode !== 'flying' && player.mode !== 'terrace' && world.town.nearNoticeboard(player),
+    nearNoticeboard: !world.activeBunker && !world.inSantaHall && player.mode !== 'flying' && player.mode !== 'terrace' && world.town.nearNoticeboard(player),
     buildCursor: world.town.cursor,
     onGatherFinish: finishGather,
   });
@@ -776,7 +869,7 @@ window.pf = {
     const levels = {};
     for (const k of Object.keys(rules.xp)) levels[k] = tradeLevel(rules, k);
     return {
-      milestone: 6,
+      milestone: 7,
       mode: player.mode,
       mood: rules.currentMood,
       dayNumber: rules.dayNumber,
@@ -790,6 +883,12 @@ window.pf = {
       brokeCloudsAt: player.brokeCloudsAt ?? null,
       reindeerArrived: rules.reindeerArrived,
       sawStatueBack: rules.sawStatueBack,
+      inSantaHall: world.inSantaHall,
+      santaX: +world.santaHall.tour.x.toFixed(2),
+      santaSpeed: +world.santaHall.tour.speed.toFixed(2),
+      santaTourStep: world.santaHall.tour.step,
+      santaGiftReceived: rules.santaGiftReceived,
+      santaCampAsked: rules.santaCampAsked,
       runTime: +player.runTime.toFixed(2),
       finished: player.finished,
       finishTime: player.finishTime,
@@ -823,6 +922,15 @@ window.pf = {
     camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1;
     strips.showSpeech(r.name, r.greet, 5.5);
     return r.id;
+  },
+  enterSantaHall(quiet = false) {
+    auto.active = false;
+    world.enterSantaHall(true);
+    rules.santaVisited = true;
+    camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
+    if (!quiet) presentSantaBeat(0);
+    else strips.hideSpeech();
+    return true;
   },
   unlockGate() {
     rules.gateUnlocked = true;

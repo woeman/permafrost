@@ -44,6 +44,10 @@ export function serializeSave(rules, player = null) {
     gateUnlocked: !!rules.gateUnlocked,
     reindeerArrived: !!rules.reindeerArrived,
     sawStatueBack: !!rules.sawStatueBack,
+    santaVisited: !!rules.santaVisited,
+    santaGiftReceived: !!rules.santaGiftReceived,
+    santaCampAsked: rules.santaCampAsked || 0,
+    mailboxRead: !!rules.mailboxRead,
     exploredHex,
     player: player ? {
       mode: player.mode,
@@ -148,6 +152,12 @@ export function applySaveData(raw, rules = createRulesState()) {
   rules.gateUnlocked = !!data.gateUnlocked;
   rules.reindeerArrived = !!data.reindeerArrived || rules.gateUnlocked;
   rules.sawStatueBack = !!data.sawStatueBack;
+  rules.santaVisited = !!data.santaVisited;
+  rules.santaGiftReceived = !!data.santaGiftReceived;
+  if (typeof data.santaCampAsked === 'number' && Number.isFinite(data.santaCampAsked)) {
+    rules.santaCampAsked = Math.max(0, Math.floor(data.santaCampAsked));
+  }
+  rules.mailboxRead = !!data.mailboxRead;
   if (typeof data.exploredHex === 'string' && data.exploredHex.length === (MAP_COLS * MAP_ROWS) / 4) {
     for (let i = 0; i < data.exploredHex.length; i++) {
       const nib = parseInt(data.exploredHex[i], 16);

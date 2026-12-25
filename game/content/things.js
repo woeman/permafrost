@@ -9,6 +9,7 @@ export const ITEMS = {
   carving:{ id: 'carving',name: 'Carved Bird',   weight: 1, edible: false, note: 'A little snow petrel in pine.' },
   rope:   { id: 'rope',   name: 'Hemp Rope',     weight: 1, edible: false, note: 'Stamped at the northern depot.' },
   coal:   { id: 'coal',   name: 'Black Coal',    weight: 1, edible: false, note: 'Heavy, glossy, and burns red.' },
+  redPin: { id: 'redPin', name: 'Red Coat Pin',  weight: 0, edible: false, note: 'Warm wool and red lacquer, pressed with a little bell.' },
 };
 
 export const BASE_PACK_LIMIT = 24;

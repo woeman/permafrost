@@ -137,6 +137,40 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
   const floorY = player.mode === 'terrace' ? (CLOUD_DECK.cityY + 0.85) : (h(px, pz) + 0.75);
   if (py < floorY) py = floorY;
 
+  // Inside Santa's Hall (Milestone 7): doorway view frames Santa (shut eyes, list, back to window),
+  // the slow line of trudging workers through the glass, AND his awake reflection — all readable at 390 px!
+  // I J K L & U O freely look and zoom anywhere around the hall.
+  if (opts.insideSantaHall) {
+    const ip = opts.interiorPlayer || { x: 0, z: 5.8 };
+    const sx = opts.santaX ?? 0.55;
+    const isPhone = asp < 0.85;
+    const baseDist = (isPhone ? 6.9 : 6.4) * camState.userZoom;
+    const yaw = wrapAngle((isPhone ? -0.05 : -0.14) + camState.userYaw);
+    const pitch = clamp(-0.01 + camState.userPitch, -0.22, 0.72);
+    // Track between Santa and the doorway/player cleanly as they stroll along the gallery
+    const lookX = mix(sx - 0.32, ip.x * 0.75, 0.25);
+    const lookY = isPhone ? 1.88 : 1.82;
+    const lookZ = -0.35;
+    const cp = Math.cos(pitch);
+    const cx = clamp(lookX + Math.sin(yaw) * cp * baseDist + ip.x * 0.15, -13.5, 13.5);
+    const cz = clamp(lookZ + Math.cos(yaw) * cp * baseDist + (ip.z - 5.8) * 0.5, -1.2, 8.8);
+    const cy = clamp(lookY + Math.sin(pitch) * baseDist + 0.18, 0.75, 5.2);
+    const farAway = !camState.initialized || Math.hypot(cam.position.x - cx, cam.position.z - cz) > 12;
+    const k = farAway ? 1.0 : (1 - Math.exp(-5.0 * dt));
+    camState.initialized = true;
+    const targetF = isPhone ? 52 : 44;
+    cam.fov = farAway ? targetF : cam.fov + (targetF - cam.fov) * k;
+    cam.position.set(
+      cam.position.x + (cx - cam.position.x) * k,
+      cam.position.y + (cy - cam.position.y) * k,
+      cam.position.z + (cz - cam.position.z) * k,
+    );
+    cam.up.set(0, 1, 0);
+    cam.lookAt(lookX, lookY, lookZ);
+    cam.updateProjectionMatrix();
+    return;
+  }
+
   // Inside a round bunker salon: calm, warm framing of the host & signature props; I J K L / U O always work!
   if (opts.insideBunker) {
     const ip = opts.interiorPlayer || { x: 0, z: 3.6 };

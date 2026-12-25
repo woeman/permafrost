@@ -14,4 +14,8 @@ export const RED = {
   'reindeer sleigh body': 'his swan-backed gilded gift that arrives harnessed one night',
   'reindeer harness and collars': 'his team and red traces',
   'sky city hall door seal': 'his crimson archway banner at the entrance to his hall',
+  'santa coat and hat': 'his own fur-trimmed coat inside his hall',
+  'santa hall rug and garland baubles': 'his own hall carpet and festive glass baubles',
+  'coat on the brass hook': 'his spare red coat hanging by the wall (chair open question)',
+  'small red gift pin': 'the small red lacquer coat pin he gives you at the end of the tour',
 };

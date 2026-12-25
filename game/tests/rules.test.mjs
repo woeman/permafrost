@@ -9,7 +9,7 @@ import {
 } from '../js/rules.js';
 import { applySaveData, serializeSave, loadSave, writeSave } from '../js/save.js';
 import { TRADES, BUILD_COSTS } from '../content/things.js';
-import { NEIGHBOURS, CAMP_WORKERS } from '../content/talk.js';
+import { NEIGHBOURS, CAMP_WORKERS, HALL_TOUR, HALL_SPEEDS, HALL_LANDMARKS, santaPaceAt } from '../content/talk.js';
 import { ERRANDS } from '../content/errands.js';
 import { snapToRingGrid, canPlaceBuilding, TOWN_CENTER } from '../js/town.js';
 import { createSleighState, stepPlayer, startFlying, landFromFlight, FLY_CFG, DT } from '../js/travel.js';
@@ -307,6 +307,30 @@ test('reindeer flight climbs through clouds in 25-40 s, holds level, stays in 18
   assert.equal(landFromFlight(st), 'valley');
   assert.equal(st.mode, 'sleigh');
   assert.ok(Math.abs(st.y - h(st.x, st.z)) < 0.05);
+});
+
+test('Santa hall tour is ~4 minutes, speeds up subtly past the closed side door, and nothing moves faster than he does', () => {
+  assert.equal(HALL_SPEEDS.santaNormal, 1.30);
+  assert.equal(HALL_SPEEDS.santaPastDoor, 1.45);
+  assert.equal(santaPaceAt(HALL_LANDMARKS.windowX), 1.30);
+  assert.equal(santaPaceAt(HALL_LANDMARKS.coatHookX), 1.30);
+  assert.equal(santaPaceAt(HALL_LANDMARKS.sideDoorX), 1.45);
+
+  // Every moving entity in Santa's hall must move strictly slower than Santa's 1.30 m/s walk!
+  assert.ok(HALL_SPEEDS.playerWalk < HALL_SPEEDS.santaNormal, 'player in hall must not move faster than Santa');
+  assert.ok(HALL_SPEEDS.workerMarch < HALL_SPEEDS.santaNormal, 'workers outside glass must move slower than Santa');
+  assert.ok(HALL_SPEEDS.snowFall < HALL_SPEEDS.santaNormal, 'falling snow must move slower than Santa');
+  assert.ok(HALL_SPEEDS.smokeRise < HALL_SPEEDS.santaNormal, 'rising smoke must move slower than Santa');
+
+  // Unhurried tour duration (~4 minutes = 200..280 s including pauses + walking)
+  let walkDist = 0, pauseTotal = 0;
+  for (let i = 0; i < HALL_TOUR.length; i++) {
+    pauseTotal += HALL_TOUR[i].pauseSec;
+    if (i > 0) walkDist += Math.abs(HALL_TOUR[i].targetX - HALL_TOUR[i - 1].targetX);
+  }
+  const totalSec = pauseTotal + walkDist / HALL_SPEEDS.santaNormal;
+  assert.ok(totalSec >= 210 && totalSec <= 280, `Expected ~4 min unhurried tour, got ${totalSec.toFixed(1)}s`);
+  assert.ok(HALL_TOUR.some(b => b.givesGift), 'tour must finish by giving the red gift');
 });
 
 

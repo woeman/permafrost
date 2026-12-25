@@ -95,6 +95,10 @@ export function createRulesState() {
     gateUnlocked: false, // true once name is on the gate list -> gate opens & red ribbon appears on sleigh
     reindeerArrived: false, // true once the harnessed red sleigh arrives by your settlement
     sawStatueBack: false, // silent flag so Noticing increments once when flying behind the Colossus
+    santaVisited: false,
+    santaGiftReceived: false,
+    santaCampAsked: 0,
+    mailboxRead: false,
   };
 }
 

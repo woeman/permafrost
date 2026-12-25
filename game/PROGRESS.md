@@ -10,7 +10,7 @@ Branch: `gemini/first-playable`
 - [x] **Milestone 4. The settlement** — Nine build steps (`B`), ring grid, costs, living buildings, camp lamps dimming on the hill, hands arriving.
 - [x] **Milestone 5. Bunker Row and the gate** — Five residents, underground homes, fifteen errands, camp & workers, gate list & red ribbon, `words.test.mjs`.
 - [x] **Milestone 6. Above the clouds** — Reindeer sleigh, storm climb (25–40 s), cloud sea with chimney holes, sky city held by chains, colossus with keys behind back.
-- [ ] **Milestone 7. Santa's window** — Unhurried four-minute hall tour, pace change at the door, past-tense camp reply, workers & awake reflection, debt list, coat on hook, red gift.
+- [x] **Milestone 7. Santa's window** — Unhurried four-minute hall tour, pace change at the door, past-tense camp reply, workers & awake reflection, debt list, coat on hook, red gift.
 - [ ] **Milestone 8. Make it last** — Procedural Web Audio soundscape, settings page, 1-hour 4× watch-me-play audit & 10 fixes, five surprises for the owner.
 
 ---
@@ -22,25 +22,38 @@ Branch: `gemini/first-playable`
 - **M3**: Eight trades (`40*(n-1)^1.9`) + hidden Noticing, pack (`Q`), timing gathering, Maren/Olav/Bram, full save migration. Watch-me-play hits Lv 3 in two trades in **97.4 s**.
 - **M4**: All 9 settlement build steps (`B`), ring grid, outline-loss invalid cue, 1.2 s grow wobble, camp lamps conserving `town + camp = 15`, noticeboard & hands, reload persistence. Computer `60 fps / 152–189 calls / 807k–831k tris`, Phone `60 fps / 115 calls / 340k tris`.
 - **M5**: Five Bunker Row residents & round gold interiors, 15 declinable/returnable errands, 3 guarded camp workers, ridge supply sleigh, Gate portcullis & unasked red sleigh bow, `words.test.mjs`. Computer `60 fps / 15–84 calls / 20k–544k tris`, Phone `60 fps / 11–75 calls / 7k–213k tris`.
+- **M6**: Reindeer sleigh, ~30.3 s storm climb into sunlit `clouds` sky dome, cloud holes revealing your actual built settlement & camp smoke, Sky City held down by iron chains, Colossus with keys behind his back, marble terrace landing. Computer `60 fps / 80–85 calls / 585k tris`, Phone `60 fps / 80 calls / 321k tris`, `roamingMaxPauseMs: 17 ms`.
 
-## Milestone 6 Verification
+## Milestone 7 Verification
 
 - `node --check game/js/*.js game/content/*.js`: passed on all files.
-- `node --test game/tests/*.test.mjs`: **17/17 passed** —
-  - `rules.test.mjs`: verified reindeer take-off climbs cleanly through the storm cloud deck in **~30.3 s** (strictly within 25–40 s), holds level automatically when W/S are released, stays strictly within `18..55 m/s`, never crashes below the snow floor cushion (`h + 10 m`), and lands safely on both the Sky City marble terrace and the valley floor without stranding.
+- `node --test game/tests/*.test.mjs`: **19/19 passed** —
+  - `words.test.mjs`: verified every Santa tour line, dynamic memory line, past-tense camp reply, and mailbox card is ≤ 24 words, Australian spelling, zero preachy words, and **zero player-facing strings mention any of the Santa signs**.
+  - `rules.test.mjs`: verified the unhurried ~4-minute tour (~255 s across 8 beats), exact walking pace (`1.30 m/s` everywhere except `1.45 m/s` past the closed side door with zero dialogue change), and proved every moving element in Santa's hall (`playerWalk = 1.18`, `workerMarch = 0.52`, `snowFall = 0.78`, `smokeRise = 0.72`) stays strictly slower than Santa (`1.30 m/s`).
 - Forbidden pattern grep (`BoxGeometry|NearestFilter|flatShading: *true|Math\.round\(h\(|TextureLoader` in `game/js`): 0 matches.
-- `red` / `redD` audit: added `reindeer sleigh body`, `reindeer harness and collars`, and `sky city hall door seal` to `game/js/red.js`.
+- `red` / `redD` audit: added `santa coat and hat`, `santa hall rug and garland baubles`, `coat on the brass hook`, and `small red gift pin` to `game/js/red.js`.
 - Headless Chrome (Apple M2 Metal):
-  - Verified storm transition climbing through `y ∈ [105, 292]`, ink roller wipe into sunlit `clouds` sky dome + bronze shift-change bell at `y >= 292`, looking straight down through the cloud gap at `(-160, 480)` via `I` to see your actual built settlement & the camp sheds below, flying behind the Colossus (`+Z`) revealing the three giant keys behind his back (silently triggering hidden `Noticing` with zero text/prompt), landing on the marble terrace via `E`, `I J K L` & `U O` camera controls in flight, and `P` watch-me-play flight with 0 HUD words.
-  - **Computer (1440×900)**: Flying above clouds `60 fps / 80 calls / 584,570 tris`, `roamingMaxPauseMs: 17 ms`; Terrace `59–60 fps / 85 calls / 585,206 tris`; `errors: 0`, no horizontal scroll.
-  - **Phone (390×844)**: Flying above clouds `60 fps / 80 calls / 321,334 tris`, `roamingMaxPauseMs: 17 ms`; `errors: 0`, no horizontal scroll.
-- Screenshots (`game/shots/m6-computer.png`, `game/shots/m6-phone.png`) vs `art-direction/stills/clouds-woodcut.jpg`:
-  - **Honest comparison:** The desktop flight view matches the target's bold carved diagonal sun rays, red swan-backed sleigh, six antlered reindeer, chains, and Colossus silhouette closely, though the overlapping lower cloud puffs show slightly sharper slate intersection outlines than the softer billowing cloud floor in `clouds-woodcut.jpg`, and in 390 px portrait mode the Colossus sits off the right frame edge unless banking left or turning the camera with `J/L`.
+  - Entered Santa's hall cleanly from the Sky City terrace via keyboard `E`, verified `I J K L` & `U O`, asked about the camp via `C` (received warm past-tense answer), walked the tour to receive the **Red Coat Pin** (`pack.redPin === 1`), verified the coat on the hook does nothing on `E` (`OPEN.chair = null`), and exited cleanly to the terrace via `B`.
+  - **Computer (1440×900)**: Santa's Hall `60 fps / 63 calls / 252,854 tris`; `errors: 0`, no horizontal scroll.
+  - **Phone (390×844)**: Santa's Hall `60 fps / 63 calls / 169,486 tris`; `errors: 0`, no horizontal scroll.
+- Screenshots (`game/shots/m7-computer.png`, `game/shots/m7-phone.png`) vs `art-direction/stills/santa-woodcut.jpg`:
+  - **Honest comparison:** Both doorway screenshots clearly show Santa (smiling shut eyes, flowing list, back to window), the marching line of workers outside the glass, and his awake wide-open-eyed reflection readable even at 390 px wide; compared to `santa-woodcut.jpg`, the left-side window wall catches slightly lighter slate fill than the heavy black-shadow drapery in the still, and from the desktop doorway angle a vertical mullion grazes the edge of the reflection's hat and nose.
+
+## Santa Signs (For the Owner Only)
+
+Every sign from the `ART-DIRECTION.md` table is implemented quietly without any player-facing text confirming or pointing to it:
+
+1. **Back always to the window; reflection faces you with eyes open:** `createSantaHall()` in `game/js/world.js` keeps `him` (`santaHead`, shut eyes) oriented toward `+Z` away from the window at `Z = -3.2` throughout the tour, while `ghost` (`santaHeadAwake` + wide-open dark ink pupils on layer 1) faces you from the arched glass.
+2. **Naughty list as a ledger of debts in the same hand as your thank-you card:** The scrolled ink-ruled paper sheet flows from Santa's left hand in `santaBody` (`game/js/world.js`), paired with `MAILBOX_CARD` (`game/content/talk.js`) at your wooden settlement mailbox (`(-153.2, 474.5)`), carrying forward your scarf, collars, and sled without calling it a debt.
+3. **Statue holds out a present in front and keys behind its back:** `get('colossus')` at scale `3.7` atop the Sky City (`(0, 325, 620)`, `game/js/world.js`) faces south with the gift raised high and holds the three giant gold keys behind its back to the north; flying around behind silently adds hidden `Noticing` (`rules.sawStatueBack`).
+4. **City bell said to ring for prayers, ringing at shift change:** `shiftBellTick` in `game/js/main.js` rings the bronze bell above the clouds, and tour beat `bell-window` (`game/content/talk.js`) mentions evening prayers as the bell tolls while the worker line trudges outside the glass.
+5. **Walks past one door slightly faster (`1.45 m/s` vs `1.30 m/s`):** Plain iron-bound closed side door at `x = -7.6` in `createSantaHall()` (`game/js/world.js`); `santaPaceAt(x)` (`game/content/talk.js`) shifts his pace from `1.30` to `1.45 m/s` across `x ∈ [-9.3, -5.9]` during beat `past-door` with ordinary tea dialogue and zero cue.
+6. **Answers kindly about the camp in the past tense:** Pressing `C` in Santa's hall triggers `SANTA_CAMP_REPLIES` (`game/content/talk.js`: *"They were very happy here..."*).
+7. **Your scarf was his red from the first minute:** `musher` neck scarf and `makeScarf()` (`game/js/world.js`, recorded in `game/js/red.js`) are active from second 1 of Milestone 1, alongside the red coat pin gift (`redPin`) at tour end.
 
 ## What's Left
 
-- Milestone 7: Santa's window — unhurried four-minute hall tour, pace bump past one door (`1.45 m/s` vs `1.3 m/s`), past-tense camp reply, workers & awake reflection in the glass, debt list, coat on hook (`E` does nothing), red gift, and full Santa signs verification.
-- Milestone 8: Make it last — procedural Web Audio soundscape, settings page, 1-hour 4× watch-me-play audit & 10 fixes, and five surprises for the owner.
+- Milestone 8: Make it last — procedural Web Audio soundscape (runners on snow, huskies, wind, bells, low choir turning into machinery), keyboard Settings page (`Softer print`, `No lines`, `Reduced motion`, `Text size`, `Sound`), 1-hour 4× watch-me-play audit + fixing the 10 worst findings, and five small surprises for the owner.
 
 ## Ideas for the Owner
 

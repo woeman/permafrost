@@ -439,6 +439,9 @@ export function createStrips() {
     if (auto.active) {
       elErrand.textContent = 'Watch me play';
       elErrand.classList.toggle('faded', drivingQuiet > 2.2);
+    } else if (opts.inSantaHall) {
+      elErrand.textContent = 'The great hall';
+      elErrand.classList.remove('faded');
     } else if (player.mode === 'flying') {
       elErrand.textContent = player.y >= CLOUD_DECK.topY ? 'Above the clouds' : 'Climbing through the storm';
       elErrand.classList.toggle('faded', fadeOut);
@@ -468,7 +471,7 @@ export function createStrips() {
       elErrand.classList.toggle('faded', fadeOut);
     }
 
-    elTime.classList.toggle('faded', fadeOut && !opts.insideBunker);
+    elTime.classList.toggle('faded', fadeOut && !opts.insideBunker && !opts.inSantaHall);
 
     // Build-mode bottom strip (shows current build step & supply costs; no red warnings)
     const buildActive = !!opts.buildCursor?.active;
@@ -502,12 +505,30 @@ export function createStrips() {
     const curio = findNearbyCurio(player);
     const dSleigh = Math.hypot(player.x - player.sleigh.x, player.z - player.sleigh.z);
     if (!auto.active && !overlay && !gather && !buildActive && player.tipped <= 0) {
-      if (opts.insideBunker) {
+      if (opts.inSantaHall) {
+        const atDoor = (opts.interiorPlayer?.z || 0) > 6.6;
+        // Coat on hook (x = +5.8, OPEN.chair = null): pressing E does nothing & shows no prompt!
+        const nearCoat = Math.hypot((opts.interiorPlayer?.x || 0) - 5.8, (opts.interiorPlayer?.z || 0) - (-2.6)) < 2.2;
+        if (atDoor) {
+          elAction.textContent = 'E  Step onto terrace';
+          elAction.hidden = false;
+          elAction.classList.remove('faded');
+        } else if (nearCoat) {
+          elAction.hidden = true;
+        } else {
+          elAction.textContent = 'E  Continue · C ask about camp · B leave';
+          elAction.hidden = false;
+          elAction.classList.remove('faded');
+        }
+      } else if (opts.insideBunker) {
         const atDoor = (opts.interiorPlayer?.z || 0) > 4.2;
         elAction.textContent = atDoor ? 'E  Step outside' : `E  Speak with ${opts.insideBunker.name.split(' ')[0]} · B leave`;
         elAction.hidden = false;
         elAction.classList.remove('faded');
-      } else if (player.mode === 'flying') {
+      } else if (opts.inSantaHall) {
+      elErrand.textContent = 'The great hall';
+      elErrand.classList.remove('faded');
+    } else if (player.mode === 'flying') {
         const dCity = Math.hypot(player.x - CLOUD_DECK.cityX, player.z - CLOUD_DECK.cityZ);
         if (dCity < 55 && player.y > CLOUD_DECK.topY - 25) {
           elAction.textContent = 'E  Land on terrace';
@@ -522,13 +543,21 @@ export function createStrips() {
         }
       } else if (player.mode === 'terrace') {
         const dSled = Math.hypot(player.x - (CLOUD_DECK.cityX + 9.5), player.z - (CLOUD_DECK.cityZ - 17.2));
-        if (dSled < 7.5) {
+        if (opts.nearHallDoor) {
+          elAction.textContent = 'E  Enter the hall';
+          elAction.hidden = false;
+          elAction.classList.remove('faded');
+        } else if (dSled < 7.5) {
           elAction.textContent = 'E  Take off in red sleigh';
           elAction.hidden = false;
           elAction.classList.remove('faded');
         } else {
           elAction.hidden = true;
         }
+      } else if (opts.nearMailbox && player.speed < 6.0) {
+        elAction.textContent = 'E  Read mailbox card';
+        elAction.hidden = false;
+        elAction.classList.remove('faded');
       } else if (opts.nearReindeer && player.speed < 8.0) {
         elAction.textContent = 'E  Board reindeer sleigh';
         elAction.hidden = false;

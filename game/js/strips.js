@@ -315,11 +315,19 @@ export function createStrips() {
     elRoller.style.transform = 'translateX(-110%)';
   }
 
-  function drawMap(player, rules) {
+  function drawMap(player, rules, mapView = null) {
     const w = mapCanvas.width, hPx = mapCanvas.height;
     const ctx = mapCtx;
     ctx.fillStyle = '#f1e7d0';
     ctx.fillRect(0, 0, w, hPx);
+
+    const mz = mapView?.zoom || 1;
+    const mpx = mapView?.panX || 0;
+    const mpy = mapView?.panY || 0;
+    ctx.save();
+    ctx.translate(w / 2 + mpx, hPx / 2 + mpy);
+    ctx.scale(mz, mz);
+    ctx.translate(-w / 2, -hPx / 2);
 
     const spanX = VALLEY.xMax - VALLEY.xMin;
     const spanZ = VALLEY.zMax - VALLEY.zMin;
@@ -414,6 +422,7 @@ export function createStrips() {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+    ctx.restore();
   }
 
   function findNearbyCurio(player) {
@@ -462,7 +471,7 @@ export function createStrips() {
       drivingQuiet = 0;
     }
 
-    if (mapOpen) drawMap(player, rules);
+    if (mapOpen) drawMap(player, rules, opts.mapView);
     if (packOpen) renderPack(rules);
 
     if (player.tipped > 0 && !lastTipped) {

@@ -953,10 +953,14 @@ requestAnimationFrame(tick);
     santaX: world.santaHall.tour.x,
     interiorPlayer: world.interiorPlayer,
     buildCursor: world.town.cursor.active ? { ...world.town.cursor, center: TOWN_CENTER } : null,
+    mapOpen: strips.isMapOpen(),
+    obstacles: worldObstacles,
+    trees: world.trees,
   });
   world.sync(player, player.t, rules.reducedMotion, rules, dt);
   strips.update(player, auto, rules, dt, {
     printModeLabel: currentPrintMode(rules).label,
+    mapView: { panX: camState.mapPanX, panY: camState.mapPanY, zoom: camState.mapZoom },
     nearNeighbour,
     nearWorker,
     nearBunker,

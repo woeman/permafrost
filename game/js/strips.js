@@ -1,9 +1,14 @@
-// Torn-paper printed strips, ink-on-paper valley Map (M), and ink roller wipe.
-// At most 3 items on screen while roaming; fades after 3 seconds of driving.
+// Torn-paper printed strips: roaming HUD (<=3 items), speech, gathering timing bar,
+// Pack & Trades (Q), ink-on-paper Map (M), level-up line, pause menu, and ink roller wipe.
 
 import { clamp } from '../../art-direction/js/kit.js';
 import { VALLEY, PLACES, ALL_ROUTE_LIST, SMALL_FINDS, h } from './land.js';
-import { MAP_COLS, MAP_ROWS, isExplored } from './rules.js';
+import { ITEMS, TRADES } from '../content/things.js';
+import { STATIONS } from '../content/talk.js';
+import {
+  MAP_COLS, MAP_ROWS, isExplored,
+  tradeLevel, xpForLevel, nextUnlock, packCapacity, packUsed, countItem,
+} from './rules.js';
 
 const PAT_LINES = [
   'Biscuit leans into your glove.',
@@ -27,6 +32,14 @@ const MOOD_ICONS = {
   storm: `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 11h19a4 4 0 1 0-4-4M3 17h23a3.5 3.5 0 1 1-3.5 3.5M6 23h13" fill="none" stroke="#131112" stroke-width="2.6" stroke-linecap="square"/></svg><span>Storm</span>`,
 };
 
+const GATHER_PROMPTS = {
+  timber:  { title: 'Split Pine',  hint: 'Press E when the blade meets the grain mark' },
+  ice:     { title: 'Cut Ice',     hint: 'Press E on the clear black-ice vein' },
+  fishing: { title: 'Kettle Hole', hint: 'Wait for the second dip, then press E' },
+  cooking: { title: 'Iron Kettle', hint: 'Lift with E before the broth boils dry' },
+  carving: { title: 'Pine Block',  hint: 'Draw the knife on the notch with E' },
+};
+
 export function createStrips() {
   const elErrand = document.getElementById('strip-errand');
   const elTime = document.getElementById('strip-time');
@@ -34,8 +47,18 @@ export function createStrips() {
   const elSpeech = document.getElementById('strip-speech');
   const elSpeechName = document.getElementById('speech-name');
   const elSpeechText = document.getElementById('speech-text');
+  const elLevel = document.getElementById('strip-level');
+  const elGather = document.getElementById('strip-gather');
+  const elGatherTitle = document.getElementById('gather-title');
+  const elGatherHint = document.getElementById('gather-hint');
+  const elGatherNeedle = document.getElementById('gather-needle');
+  const elGatherSweet = document.getElementById('gather-sweet');
   const elMenu = document.getElementById('strip-menu');
   const elMap = document.getElementById('strip-map');
+  const elPack = document.getElementById('strip-pack');
+  const elPackItems = document.getElementById('pack-items');
+  const elPackTrades = document.getElementById('pack-trades');
+  const elPackCap = document.getElementById('pack-cap');
   const mapCanvas = document.getElementById('map-canvas');
   const mapCtx = mapCanvas.getContext('2d');
   const elRoller = document.getElementById('ink-roller');
@@ -43,40 +66,67 @@ export function createStrips() {
 
   let drivingQuiet = 0;
   let speechTimer = 0;
+  let levelTimer = 0;
+  let speaker = null;
   let lastTipped = false;
   let lastPatTimer = 0;
   let lastFinished = false;
   let lastMoodShown = 'day';
   let menuOpen = false;
   let mapOpen = false;
+  let packOpen = false;
   let menuIndex = 0;
+  let packIndex = 0;
   let tipCount = 0;
-  let roller = null; // { t, duration, switched, onSwap }
+  let roller = null;
+  let gather = null; // { kind, elapsed, duration, sweetCenter, sweetHalf, pos }
 
-  function showSpeech(name, line, secs = 3.6) {
+  function showSpeech(name, line, secs = 4.2, speakerObj = null) {
     elSpeechName.textContent = name;
     elSpeechText.textContent = line;
     elSpeech.hidden = false;
     speechTimer = secs;
+    speaker = speakerObj;
   }
 
   function hideSpeech() {
     elSpeech.hidden = true;
     speechTimer = 0;
+    speaker = null;
+  }
+
+  function showLevelUp(ev) {
+    const tail = ev.unlock ? ` · ${ev.unlock}` : '';
+    elLevel.textContent = `${ev.name} — Level ${ev.level}${tail}`;
+    elLevel.hidden = false;
+    elLevel.classList.remove('faded');
+    levelTimer = 3.6;
+  }
+
+  function closeAllOverlays() {
+    menuOpen = mapOpen = packOpen = false;
+    elMenu.hidden = elMap.hidden = elPack.hidden = true;
   }
 
   function setMenuOpen(open) {
+    if (open) closeAllOverlays();
     menuOpen = open;
-    if (open) setMapOpen(false);
     elMenu.hidden = !open;
     if (open) renderMenu();
   }
 
   function setMapOpen(open, player = null, rules = null) {
+    if (open) closeAllOverlays();
     mapOpen = open;
-    if (open) { menuOpen = false; elMenu.hidden = true; }
     elMap.hidden = !open;
     if (open && player && rules) drawMap(player, rules);
+  }
+
+  function setPackOpen(open, rules = null) {
+    if (open) closeAllOverlays();
+    packOpen = open;
+    elPack.hidden = !open;
+    if (open && rules) renderPack(rules);
   }
 
   function renderMenu() {
@@ -95,18 +145,91 @@ export function createStrips() {
     return elMenuItems[menuIndex]?.dataset.action || 'resume';
   }
 
-  // [P] 0.6-second ink roller wipe across the sheet when switching Day / Night / Storm.
-  function triggerRoller(onSwap, useWipe = true) {
-    if (!useWipe) {
-      onSwap();
-      return;
+  // Pack & Eight Trades sheet (Q): 100% keyboard with W/S, E to eat edible items, Q/Esc to close.
+  // Never mentions the ninth trade (Noticing).
+  function packEntries(rules) {
+    return Object.values(ITEMS)
+      .map(it => ({ ...it, count: countItem(rules, it.id) }))
+      .filter(it => it.count > 0);
+  }
+
+  function renderPack(rules) {
+    elPackCap.textContent = `${packUsed(rules)} / ${packCapacity(rules)}`;
+    const list = packEntries(rules);
+    if (packIndex >= list.length) packIndex = Math.max(0, list.length - 1);
+
+    if (list.length === 0) {
+      elPackItems.innerHTML = '<div class="pack-empty">Your pack is light. Split pine at Tally Woods or fish Kettle Lake.</div>';
+    } else {
+      elPackItems.innerHTML = list.map((it, i) => `
+        <button class="pack-row${i === packIndex ? ' selected' : ''}" data-item="${it.id}">
+          <span>${it.name}${it.edible ? ' (E eat)' : ''}</span>
+          <strong>${it.count}</strong>
+        </button>`).join('');
     }
+
+    elPackTrades.innerHTML = TRADES.map(t => {
+      const xp = rules.xp[t.id] || 0;
+      const lvl = tradeLevel(rules, t.id);
+      const lo = xpForLevel(lvl), hi = xpForLevel(Math.min(40, lvl + 1));
+      const pct = lvl >= 40 ? 100 : clamp(((xp - lo) / Math.max(1, hi - lo)) * 100, 0, 100);
+      const next = nextUnlock(t.id, lvl);
+      return `<div class="trade-row">
+        <div class="trade-head"><span>${t.name}</span><strong>Lv ${lvl}</strong></div>
+        <div class="trade-bar"><i style="width:${pct.toFixed(0)}%"></i></div>
+        <div class="trade-next">${next ? `Lv ${next.level}: ${next.text}` : ''}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function movePack(dir, rules) {
+    const list = packEntries(rules);
+    if (!list.length) return;
+    packIndex = (packIndex + dir + list.length) % list.length;
+    renderPack(rules);
+  }
+
+  function selectedPackItem(rules) {
+    const list = packEntries(rules);
+    return list[packIndex]?.id || null;
+  }
+
+  // Gathering timing bar (3.2 - 4.0 s rhythm with one clear choice of timing)
+  function startGather(kind, lvl = 1) {
+    const info = GATHER_PROMPTS[kind] || { title: kind, hint: 'Press E at the mark' };
+    const sweetHalf = clamp(0.11 + (lvl >= 6 ? 0.04 : 0), 0.11, 0.17);
+    const sweetCenter = kind === 'fishing' ? 0.72 : 0.56;
+    gather = { kind, elapsed: 0, duration: kind === 'fishing' ? 4.2 : 3.4, sweetCenter, sweetHalf, pos: 0 };
+    elGatherTitle.textContent = info.title;
+    elGatherHint.textContent = info.hint;
+    elGatherSweet.style.left = `${(sweetCenter - sweetHalf) * 100}%`;
+    elGatherSweet.style.width = `${sweetHalf * 200}%`;
+    elGatherNeedle.style.left = '0%';
+    elGather.hidden = false;
+    hideSpeech();
+  }
+
+  function strikeGather() {
+    if (!gather) return null;
+    const g = gather;
+    const clean = Math.abs(g.pos - g.sweetCenter) <= g.sweetHalf;
+    gather = null;
+    elGather.hidden = true;
+    return { kind: g.kind, clean };
+  }
+
+  function cancelGather() {
+    gather = null;
+    elGather.hidden = true;
+  }
+
+  function triggerRoller(onSwap, useWipe = true) {
+    if (!useWipe) { onSwap(); return; }
     roller = { t: 0, duration: 0.6, switched: false, onSwap };
     elRoller.hidden = false;
     elRoller.style.transform = 'translateX(-110%)';
   }
 
-  // Printed Three-Block map: ink & slate on cream paper, showing ONLY explored cells.
   function drawMap(player, rules) {
     const w = mapCanvas.width, hPx = mapCanvas.height;
     const ctx = mapCtx;
@@ -115,16 +238,13 @@ export function createStrips() {
 
     const spanX = VALLEY.xMax - VALLEY.xMin;
     const spanZ = VALLEY.zMax - VALLEY.zMin;
-    // Facing north (+Z) up, West (+X) on left, East (-X) on right — matching Section 6 diagram!
     const toMX = x => ((VALLEY.xMax - x) / spanX) * (w - 48) + 24;
     const toMY = z => ((VALLEY.zMax - z) / spanZ) * (hPx - 56) + 34;
 
-    // Subtle ink border frame
     ctx.strokeStyle = '#131112';
     ctx.lineWidth = 2;
     ctx.strokeRect(10, 10, w - 20, hPx - 20);
 
-    // Explored terrain wash & carved elevation contours (soft organic circles — never boxy grid squares)
     const cw = (w - 48) / MAP_COLS, ch = (hPx - 56) / MAP_ROWS;
     const rad = Math.max(cw, ch) * 0.88;
     for (let r = 0; r < MAP_ROWS; r++) {
@@ -149,22 +269,18 @@ export function createStrips() {
       }
     }
 
-    // ICE WALL along the top edge (always visible on every horizon to the north)
     const wallY = toMY(VALLEY.wallZ);
     ctx.strokeStyle = '#131112';
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(24, wallY);
-    for (let x = 24; x <= w - 24; x += 18) {
-      ctx.lineTo(x, wallY + ((x % 36 === 0) ? -3 : 2));
-    }
+    for (let x = 24; x <= w - 24; x += 18) ctx.lineTo(x, wallY + ((x % 36 === 0) ? -3 : 2));
     ctx.stroke();
     ctx.fillStyle = '#131112';
     ctx.font = 'italic 15px "IM Fell English", Georgia, serif';
     ctx.textAlign = 'center';
     ctx.fillText('I C E   W A L L', w / 2, wallY - 7);
 
-    // Lamp-lit routes — drawn ONLY through explored ground!
     ctx.strokeStyle = '#131112';
     ctx.lineWidth = 2;
     ctx.setLineDash([5, 4]);
@@ -184,13 +300,11 @@ export function createStrips() {
     }
     ctx.setLineDash([]);
 
-    // Discovered place labels (the Camp is NEVER labelled on the map!)
     ctx.fillStyle = '#131112';
     ctx.font = '15px "IM Fell English", Georgia, serif';
     ctx.textAlign = 'center';
     for (const p of Object.values(PLACES)) {
-      if (!p.mapVisible) continue;
-      if (!isExplored(rules, p.x, p.z)) continue;
+      if (!p.mapVisible || !isExplored(rules, p.x, p.z)) continue;
       const mx = toMX(p.x), my = toMY(p.z);
       ctx.beginPath();
       ctx.arc(mx, my, 3.5, 0, Math.PI * 2);
@@ -198,7 +312,6 @@ export function createStrips() {
       ctx.fillText(p.name, mx, my - 8);
     }
 
-    // Parked sleigh mark when on skis or on foot
     if (player.mode !== 'sleigh') {
       const sx = toMX(player.sleigh.x), sy = toMY(player.sleigh.z);
       ctx.strokeStyle = '#131112';
@@ -206,25 +319,18 @@ export function createStrips() {
       ctx.strokeRect(sx - 4, sy - 4, 8, 8);
     }
 
-    // Player chevron in bold ink
     const px = toMX(player.x), py = toMY(player.z);
     ctx.save();
     ctx.translate(px, py);
-    // Heading on map: +Z is up (-Y), +X is left (-X)
-    const mapAngle = Math.atan2(-Math.sin(player.yaw), -Math.cos(player.yaw));
-    ctx.rotate(mapAngle);
+    ctx.rotate(Math.atan2(-Math.sin(player.yaw), -Math.cos(player.yaw)));
     ctx.fillStyle = '#131112';
     ctx.beginPath();
-    ctx.moveTo(0, -9);
-    ctx.lineTo(6, 7);
-    ctx.lineTo(0, 3);
-    ctx.lineTo(-6, 7);
+    ctx.moveTo(0, -9); ctx.lineTo(6, 7); ctx.lineTo(0, 3); ctx.lineTo(-6, 7);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
 
-  // Nearest inspectable small find within 7 m
   function findNearbyCurio(player) {
     for (const f of SMALL_FINDS) {
       if (Math.hypot(player.x - f.x, player.z - f.z) < 7.5) return f;
@@ -232,33 +338,47 @@ export function createStrips() {
     return null;
   }
 
+  function findNearbyStation(player) {
+    let best = null, bestD = 1e9;
+    for (const st of STATIONS) {
+      const d = Math.hypot(player.x - st.x, player.z - st.z);
+      if (d < st.r && d < bestD) { bestD = d; best = st; }
+    }
+    return best;
+  }
+
   function update(player, auto, rules, dt, opts = {}) {
-    // Advance ink roller wipe animation
     if (roller) {
       roller.t += dt;
       const u = clamp(roller.t / roller.duration, 0, 1);
-      // Sweeps smoothly from -110% across the whole screen to +110%
-      const pct = -110 + u * 220;
-      elRoller.style.transform = `translateX(${pct}%)`;
-      if (!roller.switched && u >= 0.5) {
-        roller.switched = true;
-        roller.onSwap();
-      }
-      if (u >= 1) {
-        roller = null;
-        elRoller.hidden = true;
+      elRoller.style.transform = `translateX(${-110 + u * 220}%)`;
+      if (!roller.switched && u >= 0.5) { roller.switched = true; roller.onSwap(); }
+      if (u >= 1) { roller = null; elRoller.hidden = true; }
+    }
+
+    if (gather) {
+      gather.elapsed += dt;
+      const u = clamp(gather.elapsed / gather.duration, 0, 1);
+      // Fishing dips slightly on nibble (0.35), then surges deep on the 2nd dip (0.72)
+      gather.pos = gather.kind === 'fishing'
+        ? clamp(u + Math.sin(u * Math.PI * 2.5) * 0.06, 0, 1)
+        : u;
+      elGatherNeedle.style.left = `${gather.pos * 100}%`;
+      if (gather.elapsed >= gather.duration) {
+        const res = strikeGather();
+        if (opts.onGatherFinish && res) opts.onGatherFinish(res);
       }
     }
 
-    // Update carved sun/moon/storm icon
     if (rules.currentMood !== lastMoodShown) {
       lastMoodShown = rules.currentMood;
       elTime.innerHTML = MOOD_ICONS[rules.currentMood] || MOOD_ICONS.day;
       elTime.setAttribute('aria-label', rules.currentMood);
-      drivingQuiet = 0; // briefly show the new time strip
+      drivingQuiet = 0;
     }
 
     if (mapOpen) drawMap(player, rules);
+    if (packOpen) renderPack(rules);
 
     if (player.tipped > 0 && !lastTipped) {
       showSpeech('The Team', TIP_LINES[tipCount++ % TIP_LINES.length], 2.2);
@@ -272,7 +392,7 @@ export function createStrips() {
     lastPatTimer = player.patTimer;
 
     if (player.finished && !lastFinished && !auto.active) {
-      showSpeech('The Gate', `Down the Long Run in ${player.finishTime.toFixed(1)} seconds. Explore the valley or press R.`, 5.0);
+      showSpeech('The Gate', `Down the Long Run in ${player.finishTime.toFixed(1)} seconds. Visit Tally Woods or Kettle Lake.`, 5.0);
     }
     lastFinished = player.finished;
 
@@ -281,7 +401,14 @@ export function createStrips() {
       if (speechTimer === 0) hideSpeech();
     }
 
-    const driving = player.speed > 5.0 && !menuOpen && !mapOpen && !player.finished;
+    if (levelTimer > 0) {
+      levelTimer = Math.max(0, levelTimer - dt);
+      if (levelTimer < 0.6) elLevel.classList.add('faded');
+      if (levelTimer === 0) elLevel.hidden = true;
+    }
+
+    const overlay = menuOpen || mapOpen || packOpen;
+    const driving = player.speed > 5.0 && !overlay && !player.finished && !gather;
     if (driving) drivingQuiet += dt;
     else drivingQuiet = 0;
 
@@ -291,14 +418,14 @@ export function createStrips() {
     if (auto.active) {
       elErrand.textContent = 'Watch me play';
       elErrand.classList.toggle('faded', drivingQuiet > 2.2);
+    } else if (rules.helpedNeighbours.size < 3 && player.finished) {
+      elErrand.textContent = 'Help Maren, Olav, and Bram';
+      elErrand.classList.toggle('faded', fadeOut);
     } else if (player.mode === 'skis') {
       elErrand.textContent = 'On skis across the valley';
       elErrand.classList.toggle('faded', fadeOut);
     } else if (player.mode === 'foot') {
       elErrand.textContent = 'On foot in the snow';
-      elErrand.classList.toggle('faded', fadeOut);
-    } else if (player.finished) {
-      elErrand.textContent = 'Explore the valley';
       elErrand.classList.toggle('faded', fadeOut);
     } else {
       elErrand.textContent = 'Down the Long Run';
@@ -307,11 +434,21 @@ export function createStrips() {
 
     elTime.classList.toggle('faded', fadeOut);
 
-    // At most 1 contextual action prompt on screen
+    // At most 1 contextual action prompt
+    const nearNpc = opts.nearNeighbour || null;
+    const station = findNearbyStation(player);
     const curio = findNearbyCurio(player);
     const dSleigh = Math.hypot(player.x - player.sleigh.x, player.z - player.sleigh.z);
-    if (!auto.active && !menuOpen && !mapOpen && player.tipped <= 0) {
-      if (curio && player.speed < 9.0) {
+    if (!auto.active && !overlay && !gather && player.tipped <= 0) {
+      if (nearNpc && player.speed < 6.0) {
+        elAction.textContent = `E  Talk to ${nearNpc.name}`;
+        elAction.hidden = false;
+        elAction.classList.remove('faded');
+      } else if (station && player.speed < 6.5) {
+        elAction.textContent = `E  ${station.label}`;
+        elAction.hidden = false;
+        elAction.classList.remove('faded');
+      } else if (curio && player.speed < 9.0) {
         elAction.textContent = 'E  Look closer';
         elAction.hidden = false;
         elAction.classList.remove('faded');
@@ -345,14 +482,25 @@ export function createStrips() {
     update,
     showSpeech,
     hideSpeech,
+    showLevelUp,
     setMenuOpen,
     setMapOpen,
+    setPackOpen,
     moveMenu,
+    movePack,
+    selectedPackItem,
     getSelectedAction,
+    startGather,
+    strikeGather,
+    cancelGather,
     triggerRoller,
     findNearbyCurio,
+    findNearbyStation,
+    isGathering: () => !!gather,
+    getSpeaker: () => speaker,
     isMenuOpen: () => menuOpen,
     isMapOpen: () => mapOpen,
+    isPackOpen: () => packOpen,
     isSpeechOpen: () => !elSpeech.hidden,
   };
 }

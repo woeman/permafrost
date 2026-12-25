@@ -2,15 +2,20 @@
 
 import { THREE, clamp } from '../../art-direction/js/kit.js';
 import { Painter, setup } from '../../art-direction/js/styles.js';
-import { PLACES, h, runX } from './land.js';
+import { PLACES, h, runX, VALLEY } from './land.js';
 import { createSleighState, stepPlayer, swapMode, mountSleigh, callDogs, resetRun, DT } from './travel.js';
 import { createCameraState, updateCamera } from './camera.js';
 import { createAutoState, startAutoTour, buildPlaceRoute, stepAuto } from './auto.js';
 import { createWorld } from './world.js';
 import { createStrips } from './strips.js';
-import { createRulesState, cyclePrintMode, currentPrintMode, advanceClock, revealMap } from './rules.js';
+import {
+  createRulesState, cyclePrintMode, currentPrintMode, advanceClock, revealMap,
+  performGather, interactNeighbour, recordTravelProgress, eatItem,
+  tradeLevel, addNoticing, packUsed, packCapacity,
+} from './rules.js';
 import { PROPOSALS } from './open.js';
 import { loadSave, writeSave } from './save.js';
+import { playLowBell, playStrike } from './sound.js';
 
 const canvas = document.getElementById('game-canvas');
 const isPhone = () => window.innerWidth < 700;
@@ -30,11 +35,9 @@ renderer.info.autoReset = false;
 setup(renderer);
 const painter = new Painter(renderer);
 
-const rules = createRulesState();
+const loaded = loadSave();
+const rules = loaded.rules || createRulesState();
 rules.reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const saved = loadSave();
-if (saved && typeof saved.printModeIndex === 'number') rules.printModeIndex = clamp(saved.printModeIndex, 0, 2);
-if (saved && typeof saved.bestRunTime === 'number') rules.bestRunTime = saved.bestRunTime;
 painter.lines = currentPrintMode(rules).lines;
 
 const world = createWorld(isPhone());
@@ -44,10 +47,40 @@ const auto = createAutoState();
 const strips = createStrips();
 
 revealMap(rules, player.x, player.z, 175);
+if (rules.currentMood && rules.currentMood !== 'day') world.applyMood(rules.currentMood);
+
+function persist() {
+  writeSave(rules, player);
+}
+window.addEventListener('pagehide', persist);
 
 function switchMood(nextMood, instant = false) {
   const useWipe = !instant && PROPOSALS.rollerWipe && !rules.reducedMotion;
   strips.triggerRoller(() => world.applyMood(nextMood), useWipe);
+}
+
+function flushLevelUps() {
+  while (rules.levelUps.length > 0) {
+    const ev = rules.levelUps.shift();
+    strips.showLevelUp(ev);
+    playLowBell();
+    persist();
+  }
+}
+
+function finishGather(res) {
+  const out = performGather(rules, res.kind, res.clean);
+  playStrike(res.clean);
+  if (!out.ok) {
+    strips.showSpeech('Pack', out.reason, 3.0);
+    return;
+  }
+  const msg = out.full
+    ? `Pack is full (${packUsed(rules)}/${packCapacity(rules)}).`
+    : (res.clean ? `Clean work. +${out.added} ${out.item}.` : `Rough cut. +${out.added} ${out.item}.`);
+  strips.showSpeech(res.kind[0].toUpperCase() + res.kind.slice(1), msg, 2.2);
+  flushLevelUps();
+  persist();
 }
 
 const held = new Set();
@@ -60,13 +93,46 @@ const touch = {
 };
 
 function handleActionKey() {
+  if (strips.isGathering()) {
+    const res = strips.strikeGather();
+    if (res) finishGather(res);
+    return;
+  }
   if (strips.isSpeechOpen()) { strips.hideSpeech(); return; }
+
+  const npc = world.people.nearest(player, 7.5);
+  if (npc && player.speed < 6.0) {
+    const reply = interactNeighbour(rules, npc);
+    strips.showSpeech(npc.name, reply.line, 5.5, npc);
+    persist();
+    return;
+  }
+
+  const station = strips.findNearbyStation(player);
+  if (station && player.speed < 6.5) {
+    if (station.kind === 'cooking' && (rules.pack.char || 0) < 1) {
+      strips.showSpeech('Iron Kettle', 'Bring an Arctic Char from Kettle Lake to boil broth.', 3.2);
+      return;
+    }
+    if (station.kind === 'carving' && (rules.pack.timber || 0) < 1) {
+      strips.showSpeech('Pine Block', 'Split a log at Tally Woods first to carve.', 3.2);
+      return;
+    }
+    strips.startGather(station.kind, tradeLevel(rules, station.kind));
+    return;
+  }
+
   const curio = strips.findNearbyCurio(player);
   if (curio && player.speed < 9.0) {
-    rules.discoveredFinds.add(curio.id);
+    if (!rules.discoveredFinds.has(curio.id)) {
+      rules.discoveredFinds.add(curio.id);
+      addNoticing(rules, 1);
+      persist();
+    }
     strips.showSpeech('Found in the snow', curio.line, 4.5);
     return;
   }
+
   const dSleigh = Math.hypot(player.x - player.sleigh.x, player.z - player.sleigh.z);
   if (player.mode !== 'sleigh' && dSleigh < 9.0) {
     mountSleigh(player);
@@ -82,16 +148,38 @@ function bindKeyboard() {
 
     if (k === 'escape') {
       e.preventDefault();
-      if (strips.isMapOpen()) strips.setMapOpen(false);
-      else if (strips.isMenuOpen()) strips.setMenuOpen(false);
+      if (strips.isGathering()) strips.cancelGather();
+      else if (strips.isMapOpen()) strips.setMapOpen(false);
+      else if (strips.isPackOpen()) strips.setPackOpen(false);
+      else if (strips.isMenuOpen()) { strips.setMenuOpen(false); persist(); }
       else if (strips.isSpeechOpen()) strips.hideSpeech();
       else strips.setMenuOpen(true);
       return;
     }
 
-    if (k === 'm' && !strips.isMenuOpen()) {
+    if (k === 'm' && !strips.isMenuOpen() && !strips.isGathering()) {
       e.preventDefault();
       strips.setMapOpen(!strips.isMapOpen(), player, rules);
+      return;
+    }
+    if (k === 'q' && !strips.isMenuOpen() && !strips.isGathering()) {
+      e.preventDefault();
+      strips.setPackOpen(!strips.isPackOpen(), rules);
+      return;
+    }
+
+    if (strips.isPackOpen()) {
+      if (k === 'w' || k === 'arrowup') { e.preventDefault(); strips.movePack(-1, rules); }
+      else if (k === 's' || k === 'arrowdown') { e.preventDefault(); strips.movePack(1, rules); }
+      else if (k === 'e' || k === 'enter' || k === ' ') {
+        e.preventDefault();
+        const id = strips.selectedPackItem(rules);
+        if (id && eatItem(rules, id)) {
+          strips.setPackOpen(false);
+          strips.showSpeech('Hot Broth', 'Warmth settles in your gloves and the dogs perk up.', 2.8);
+          persist();
+        }
+      }
       return;
     }
 
@@ -102,14 +190,25 @@ function bindKeyboard() {
       return;
     }
 
+    if (strips.isGathering()) {
+      if (k === 'e' || k === ' ') {
+        e.preventDefault();
+        const res = strips.strikeGather();
+        if (res) finishGather(res);
+      }
+      return;
+    }
+
     if (k === 'p') {
       e.preventDefault();
       if (auto.active) {
         auto.active = false;
         auto.targetPlace = null;
+        auto.gatherMode = false;
       } else {
         strips.hideSpeech();
         strips.setMapOpen(false);
+        strips.setPackOpen(false);
         startAutoTour(auto, player);
       }
       return;
@@ -123,18 +222,18 @@ function bindKeyboard() {
       strips.hideSpeech();
       return;
     }
-    if (k === 'f' && !strips.isMapOpen()) {
+    if (k === 'f' && !strips.isMapOpen() && !strips.isPackOpen()) {
       e.preventDefault();
       auto.active = false;
       swapMode(player);
       return;
     }
-    if (k === 'c' && !strips.isMapOpen()) {
+    if (k === 'c' && !strips.isMapOpen() && !strips.isPackOpen()) {
       e.preventDefault();
       if (callDogs(player)) strips.showSpeech('The Team', 'Six heads lift across the snow and turn towards you.', 2.6);
       return;
     }
-    if (k === 'e' && !strips.isMapOpen()) {
+    if (k === 'e' && !strips.isMapOpen() && !strips.isPackOpen()) {
       e.preventDefault();
       handleActionKey();
       return;
@@ -157,6 +256,8 @@ function bindKeyboard() {
 function activateMenu(action) {
   if (action === 'resume') {
     strips.setMenuOpen(false);
+  } else if (action === 'pack') {
+    strips.setPackOpen(true, rules);
   } else if (action === 'map') {
     strips.setMapOpen(true, player, rules);
   } else if (action === 'restart') {
@@ -179,7 +280,7 @@ function activateMenu(action) {
   } else if (action === 'lines') {
     const mode = cyclePrintMode(rules);
     painter.lines = mode.lines;
-    writeSave({ printModeIndex: rules.printModeIndex, bestRunTime: rules.bestRunTime });
+    persist();
   }
 }
 
@@ -197,15 +298,10 @@ function bindTouch() {
     pad.setPointerCapture(e.pointerId);
     updatePad(e.clientX, e.clientY);
   });
-  pad.addEventListener('pointermove', e => {
-    if (e.pointerId !== touch.padId) return;
-    updatePad(e.clientX, e.clientY);
-  });
+  pad.addEventListener('pointermove', e => { if (e.pointerId === touch.padId) updatePad(e.clientX, e.clientY); });
   const endPad = e => {
     if (e.pointerId !== touch.padId) return;
-    touch.padId = null;
-    touch.steer = 0;
-    touch.throttle = 0;
+    touch.padId = null; touch.steer = 0; touch.throttle = 0;
     knob.style.transform = 'translate(-50%, -50%)';
   };
   pad.addEventListener('pointerup', endPad);
@@ -215,8 +311,7 @@ function bindTouch() {
     const maxR = 44;
     const dx = clamp((cx - touch.padOriginX) / maxR, -1, 1);
     const dy = clamp((cy - touch.padOriginY) / maxR, -1, 1);
-    touch.steer = -dx;
-    touch.throttle = -dy;
+    touch.steer = -dx; touch.throttle = -dy;
     knob.style.transform = `translate(calc(-50% + ${dx * 28}px), calc(-50% + ${dy * 28}px))`;
   }
 
@@ -230,10 +325,7 @@ function bindTouch() {
   canvas.addEventListener('pointerdown', e => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
-      touch.camId = e.pointerId;
-      touch.camLastX = e.clientX;
-      touch.camLastY = e.clientY;
-      touch.camActive = true;
+      touch.camId = e.pointerId; touch.camLastX = e.clientX; touch.camLastY = e.clientY; touch.camActive = true;
     } else if (pointers.size === 2) {
       const [p1, p2] = [...pointers.values()];
       touch.pinchDist = Math.hypot(p1.x - p2.x, p1.y - p2.y);
@@ -252,8 +344,7 @@ function bindTouch() {
       camState.userYaw -= (e.clientX - touch.camLastX) * 0.006;
       camState.userPitch = clamp(camState.userPitch + (e.clientY - touch.camLastY) * 0.004, -0.28, 1.05);
       camState.idleTime = 0;
-      touch.camLastX = e.clientX;
-      touch.camLastY = e.clientY;
+      touch.camLastX = e.clientX; touch.camLastY = e.clientY;
     }
   });
   const endCam = e => {
@@ -283,7 +374,7 @@ resize();
 let avgMs = 16.6, slowTicks = 0, frameCount = 0;
 let lastCalls = 0, lastTris = 0, maxPauseMs = 0;
 let lastNow = performance.now();
-let acc = 0;
+let acc = 0, noticeTick = 0;
 
 function readPlayerInput() {
   const throttle = (held.has('w') || held.has('arrowup') ? 1 : 0)
@@ -312,6 +403,23 @@ function readCameraControls() {
   };
 }
 
+function stepAutoGather(dt) {
+  // When Watch Me Play passes Tally Woods and Timber < Level 3, pause briefly and split pine cleanly!
+  const nearWoods = Math.hypot(player.x - PLACES.tallyWoods.x, player.z - PLACES.tallyWoods.z) < 28;
+  if (nearWoods && tradeLevel(rules, 'timber') < 3) {
+    auto.gatherMode = true;
+    auto.gatherTimer += dt;
+    if (auto.gatherTimer >= 3.5) {
+      auto.gatherTimer = 0;
+      performGather(rules, 'timber', true);
+      flushLevelUps();
+    }
+    return true;
+  }
+  auto.gatherMode = false;
+  return false;
+}
+
 function tick(now) {
   requestAnimationFrame(tick);
   const gap = now - lastNow;
@@ -320,27 +428,66 @@ function tick(now) {
   if (frameCount > 12 && gap < 500 && gap > maxPauseMs) maxPauseMs = gap;
 
   const dt = Math.min(0.05, gap / 1000);
-  const paused = strips.isMenuOpen() || strips.isMapOpen();
+  const paused = strips.isMenuOpen() || strips.isMapOpen() || strips.isPackOpen();
 
   if (!paused) {
     acc += dt;
     while (acc >= DT) {
-      const inp = auto.active ? stepAuto(auto, player, world.trees, DT) : readPlayerInput();
+      const prevDist = player.distance;
+      const prevJumps = player.jumpsCleared;
+      const prevDrift = player.driftBoost;
+
+      let inp;
+      if (strips.isGathering()) {
+        inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
+      } else if (auto.active) {
+        if (stepAutoGather(DT)) inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
+        else inp = stepAuto(auto, player, world.trees, DT);
+      } else {
+        inp = readPlayerInput();
+      }
+
       stepPlayer(player, inp, world.trees, DT);
+
+      const dMove = Math.max(0, player.distance - prevDist);
+      const justJumped = player.jumpsCleared > prevJumps;
+      const justDrifted = player.driftBoost > prevDrift;
+      recordTravelProgress(rules, player, dMove, justJumped, justDrifted, DT);
+
+      // Silent Noticing increment if stopped looking at the camp ridge or the ICE WALL tally marks
+      if (player.speed < 2.0) {
+        const nearCamp = Math.hypot(player.x - PLACES.camp.x, player.z - PLACES.camp.z) < 90;
+        const nearWall = player.z > VALLEY.gateZ - 85;
+        if (nearCamp || nearWall) {
+          noticeTick += DT;
+          if (noticeTick > 5.0) { noticeTick = 0; addNoticing(rules, 1); }
+        }
+      }
+
       const changedMood = advanceClock(rules, DT);
       if (changedMood) switchMood(changedMood);
       acc -= DT;
     }
+
+    flushLevelUps();
     if (frameCount % 12 === 0) revealMap(rules, player.x, player.z, 175);
     if (player.finished && (rules.bestRunTime === null || player.finishTime < rules.bestRunTime)) {
       rules.bestRunTime = player.finishTime;
-      writeSave({ printModeIndex: rules.printModeIndex, bestRunTime: rules.bestRunTime });
+      persist();
     }
   }
 
-  updateCamera(world.camera, camState, player, readCameraControls(), dt, { reducedMotion: rules.reducedMotion });
+  const nearNeighbour = world.people.nearest(player, 7.5);
+  updateCamera(world.camera, camState, player, readCameraControls(), dt, {
+    reducedMotion: rules.reducedMotion,
+    speaker: strips.getSpeaker(),
+  });
   world.sync(player, player.t, rules.reducedMotion);
-  strips.update(player, auto, rules, dt, { printModeLabel: currentPrintMode(rules).label });
+  strips.update(player, auto, rules, dt, {
+    printModeLabel: currentPrintMode(rules).label,
+    nearNeighbour,
+    onGatherFinish: finishGather,
+  });
 
   resize();
   frameCount++;
@@ -370,8 +517,10 @@ window.pf = {
   get errors() { return errors.length; },
   get errorList() { return [...errors]; },
   get state() {
+    const levels = {};
+    for (const k of Object.keys(rules.xp)) levels[k] = tradeLevel(rules, k);
     return {
-      milestone: 2,
+      milestone: 3,
       mode: player.mode,
       mood: rules.currentMood,
       dayNumber: rules.dayNumber,
@@ -386,6 +535,9 @@ window.pf = {
       jumpsCleared: player.jumpsCleared,
       auto: auto.active,
       mapOpen: strips.isMapOpen(),
+      packOpen: strips.isPackOpen(),
+      pack: { ...rules.pack },
+      levels,
       finds: rules.discoveredFinds.size,
       camYaw: +camState.userYaw.toFixed(3),
       camPitch: +camState.userPitch.toFixed(3),
@@ -396,12 +548,8 @@ window.pf = {
   go(place) {
     const p = PLACES[place];
     if (!p) return false;
-    player.x = p.x;
-    player.z = p.z;
-    player.y = h(p.x, p.z);
-    player.vx = 0; player.vy = 0; player.vz = 0;
-    player.speed = 0;
-    player.grounded = true;
+    player.x = p.x; player.z = p.z; player.y = h(p.x, p.z);
+    player.vx = 0; player.vy = 0; player.vz = 0; player.speed = 0; player.grounded = true;
     player.yaw = place === 'lowPass' ? Math.atan2(runX(10) - p.x, 10) : 0;
     player.dogYaw = player.yaw;
     player.sleigh.x = p.x; player.sleigh.z = p.z; player.sleigh.y = player.y;
@@ -413,7 +561,6 @@ window.pf = {
   },
   driveTo(place) {
     if (!PLACES[place]) return false;
-    // Find nearest place to start from
     let near = 'lowPass', best = 1e9;
     for (const p of Object.values(PLACES)) {
       const d = Math.hypot(p.x - player.x, p.z - player.z);
@@ -424,10 +571,7 @@ window.pf = {
     return true;
   },
   time(kind, opts = {}) {
-    if (kind === 'auto') {
-      rules.weatherOverride = null;
-      return rules.currentMood;
-    }
+    if (kind === 'auto') { rules.weatherOverride = null; return rules.currentMood; }
     if (!['day', 'night', 'storm'].includes(kind)) return rules.currentMood;
     rules.weatherOverride = kind;
     rules.currentMood = kind;

@@ -117,6 +117,30 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
   const floorY = h(px, pz) + 0.75;
   if (py < floorY) py = floorY;
 
+  // When talking to someone, frame the speaker cleanly from their sunlit side (never behind player's scarf)
+  if (opts.speaker && camState.idleTime > 0.25) {
+    const sp = opts.speaker;
+    const sy = h(sp.x, sp.z) + 1.42;
+    const dx = player.x - sp.x, dz = player.z - sp.z;
+    const d = Math.hypot(dx, dz) || 1;
+    const dist = asp < 0.85 ? 3.8 : 3.4;
+    // Offset camera cleanly aside from the player so neither musher nor scarf photobombs the lens
+    const cx = sp.x + (dx / d) * (dist * 0.55) + (-dz / d) * (dist * 0.85);
+    const cz = sp.z + (dz / d) * (dist * 0.55) + (dx / d) * (dist * 0.85);
+    const cy = Math.max(h(cx, cz) + 0.95, sy + 0.2);
+    const k = 1 - Math.exp(-5.0 * dt);
+    cam.fov += (40 - cam.fov) * k;
+    cam.position.set(
+      cam.position.x + (cx - cam.position.x) * k,
+      cam.position.y + (cy - cam.position.y) * k,
+      cam.position.z + (cz - cam.position.z) * k,
+    );
+    cam.up.set(0, 1, 0);
+    cam.lookAt(sp.x, sy - 0.1, sp.z);
+    cam.updateProjectionMatrix();
+    return;
+  }
+
   cam.fov = camState.curFov;
   cam.position.set(px, py, pz);
   cam.up.set(Math.sin(camState.curRoll), Math.cos(camState.curRoll), 0);

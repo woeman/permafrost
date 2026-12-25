@@ -1,12 +1,16 @@
-// Core game rules (pure JS, Node-compatible, no browser APIs, no Math.random()).
-// Milestone 2 adds 16-minute day/night/storm clock, valley exploration fog-of-war, and small finds.
+// Core game rules: eight trades (levels 1-40), hidden Noticing, pack limits, crafting/building costs,
+// 16-minute day/night/storm clock, and valley map exploration.
+// Pure JS — runs in Node with no browser APIs and zero Math.random().
 
 import { clamp, hash } from '../../art-direction/js/kit.js';
 import { VALLEY } from './land.js';
+import { ITEMS, BASE_PACK_LIMIT, TRADES, TRADE_IDS, RECIPES } from '../content/things.js';
+import { PROPOSALS } from './open.js';
 
-export const DAY_LENGTH = 960; // 16-minute full day (Section 9, Milestone 2)
+export const DAY_LENGTH = 960; // 16-minute full day
 export const MAP_COLS = 48;
 export const MAP_ROWS = 32;
+export const MAX_LEVEL = 40;
 
 export const PRINT_MODES = [
   { id: 'full',   label: 'Full print',   lines: 1.0 },
@@ -14,20 +18,58 @@ export const PRINT_MODES = [
   { id: 'none',   label: 'No lines',     lines: 0.0 },
 ];
 
+// Section 8.1 exact experience formula: Math.round(40 * Math.pow(n - 1, 1.9))
+export function xpForLevel(level) {
+  const n = clamp(Math.floor(level), 1, MAX_LEVEL);
+  if (n <= 1) return 0;
+  return Math.round(40 * Math.pow(n - 1, 1.9));
+}
+
+export function levelFromXp(xp) {
+  const v = Math.max(0, Number(xp) || 0);
+  let lvl = 1;
+  while (lvl < MAX_LEVEL && v >= xpForLevel(lvl + 1)) lvl++;
+  return lvl;
+}
+
+export function nextUnlock(tradeId, level) {
+  const t = TRADES.find(x => x.id === tradeId);
+  if (!t) return null;
+  const milestones = [3, 6, 10, 15, 20, 30, 40];
+  for (const m of milestones) {
+    if (level < m) return { level: m, text: t.unlocks[m] };
+  }
+  return { level: 40, text: t.unlocks[40] };
+}
+
 export function createRulesState() {
+  const xp = {};
+  for (const id of TRADE_IDS) xp[id] = 0;
   return {
     printModeIndex: 0,
     reducedMotion: false,
     bestRunTime: null,
-    // 16-minute day clock starting in crisp morning light (0 = dawn, 600 = dusk, 960 = next dawn)
     worldTime: 120,
     dayNumber: 1,
-    weatherOverride: null, // null | 'day' | 'night' | 'storm'
+    weatherOverride: null,
     currentMood: 'day',
-    // Map exploration grid (0 = unseen, 1 = seen)
     explored: new Uint8Array(MAP_COLS * MAP_ROWS),
     discoveredFinds: new Set(),
     discoveredPlaces: new Set(['lowPass']),
+    // Eight visible trades + hidden ninth trade (Noticing, never displayed)
+    xp,
+    noticingXp: 0,
+    // Pack inventory (itemId -> count)
+    pack: {},
+    // Neighbour help tracking
+    helpedNeighbours: new Set(),
+    // Warm broth buff timer
+    warmthTimer: 0,
+    // Passive distance accumulators for Mushing & Skiing XP
+    mushDistAcc: 0,
+    skiDistAcc: 0,
+    // Pending level-up notifications [{ tradeId, name, level, unlock }]
+    levelUps: [],
   };
 }
 
@@ -40,12 +82,180 @@ export function currentPrintMode(rules) {
   return PRINT_MODES[rules.printModeIndex] || PRINT_MODES[0];
 }
 
-// Deterministic mood schedule: 16-minute day (10m day, 6m night) + a storm roughly every 3rd day.
+export function tradeLevel(rules, tradeId) {
+  return levelFromXp(rules.xp[tradeId] || 0);
+}
+
+// Award experience in one of the eight trades. Returns new level info if a level-up occurred.
+export function addXp(rules, tradeId, amount) {
+  if (!PROPOSALS.eightTrades) return null;
+  if (!(tradeId in rules.xp) || !Number.isFinite(amount) || amount <= 0) return null;
+  const before = levelFromXp(rules.xp[tradeId]);
+  rules.xp[tradeId] = Math.min(xpForLevel(MAX_LEVEL) + 1000, rules.xp[tradeId] + Math.round(amount));
+  const after = levelFromXp(rules.xp[tradeId]);
+  if (after > before) {
+    const def = TRADES.find(t => t.id === tradeId);
+    const unlock = def?.unlocks[after] || null;
+    const ev = { tradeId, name: def?.name || tradeId, level: after, unlock };
+    rules.levelUps.push(ev);
+    return ev;
+  }
+  return null;
+}
+
+// [P] Hidden ninth trade: Noticing. No number, no message, no bell, no reward.
+export function addNoticing(rules, amount = 1) {
+  if (!PROPOSALS.noticing || !Number.isFinite(amount) || amount <= 0) return;
+  rules.noticingXp = Math.min(100, rules.noticingXp + amount);
+}
+
+export function noticingLevel(rules) {
+  return Math.floor((rules.noticingXp || 0) / 3);
+}
+
+// Pack limits & item operations
+export function packCapacity(rules) {
+  let cap = BASE_PACK_LIMIT;
+  const mushLvl = tradeLevel(rules, 'mushing');
+  const buildLvl = tradeLevel(rules, 'building');
+  if (mushLvl >= 10) cap += 6;
+  if (mushLvl >= 40) cap += 12;
+  if (buildLvl >= 10) cap += 6;
+  return cap;
+}
+
+export function packUsed(rules) {
+  let sum = 0;
+  for (const [id, count] of Object.entries(rules.pack)) {
+    const w = ITEMS[id]?.weight ?? 1;
+    sum += Math.max(0, count) * w;
+  }
+  return sum;
+}
+
+export function countItem(rules, itemId) {
+  return Math.max(0, Math.floor(rules.pack[itemId] || 0));
+}
+
+// Adds up to `count` items respecting pack capacity; returns actual number added.
+export function addItem(rules, itemId, count = 1) {
+  if (!ITEMS[itemId] || count <= 0) return 0;
+  const w = ITEMS[itemId].weight || 1;
+  const space = Math.max(0, packCapacity(rules) - packUsed(rules));
+  const canAdd = Math.min(Math.floor(count), Math.floor(space / w));
+  if (canAdd <= 0) return 0;
+  rules.pack[itemId] = countItem(rules, itemId) + canAdd;
+  return canAdd;
+}
+
+export function hasCost(rules, cost) {
+  for (const [id, qty] of Object.entries(cost || {})) {
+    if (countItem(rules, id) < qty) return false;
+  }
+  return true;
+}
+
+export function spendCost(rules, cost) {
+  if (!hasCost(rules, cost)) return false;
+  for (const [id, qty] of Object.entries(cost || {})) {
+    const rem = countItem(rules, id) - qty;
+    if (rem <= 0) delete rules.pack[id];
+    else rules.pack[id] = rem;
+  }
+  return true;
+}
+
+export function eatItem(rules, itemId) {
+  if (!ITEMS[itemId]?.edible) return false;
+  if (!spendCost(rules, { [itemId]: 1 })) return false;
+  const cookLvl = tradeLevel(rules, 'cooking');
+  rules.warmthTimer = Math.max(rules.warmthTimer, cookLvl >= 3 ? 120 : 75);
+  return true;
+}
+
+// Perform a gathering or crafting action with a timing/place quality result (clean = true/false).
+// Each action takes 3-5 seconds in-game and awards ~25 XP (clean timing gives ~28-30, miss gives ~18).
+export function performGather(rules, kind, clean = true) {
+  const lvl = tradeLevel(rules, kind);
+  if (kind === 'timber') {
+    const qty = clean ? (lvl >= 20 ? 4 : lvl >= 10 ? 3 : lvl >= 3 ? 2 : 1) : 1;
+    const added = addItem(rules, 'timber', qty);
+    const up = addXp(rules, 'timber', clean ? 28 : 18);
+    return { ok: true, item: 'timber', added, wanted: qty, xp: clean ? 28 : 18, levelUp: up, full: added < qty };
+  }
+  if (kind === 'ice') {
+    const qty = clean ? (lvl >= 20 ? 4 : lvl >= 10 ? 3 : lvl >= 3 ? 2 : 1) : 1;
+    const added = addItem(rules, 'ice', qty);
+    const up = addXp(rules, 'ice', clean ? 27 : 18);
+    return { ok: true, item: 'ice', added, wanted: qty, xp: clean ? 27 : 18, levelUp: up, full: added < qty };
+  }
+  if (kind === 'fishing') {
+    const qty = clean ? (lvl >= 20 ? 3 : lvl >= 3 ? 2 : 1) : 1;
+    const added = addItem(rules, 'char', qty);
+    const up = addXp(rules, 'fishing', clean ? 28 : 18);
+    return { ok: true, item: 'char', added, wanted: qty, xp: clean ? 28 : 18, levelUp: up, full: added < qty };
+  }
+  if (kind === 'cooking') {
+    const rec = RECIPES.broth;
+    if (!spendCost(rules, rec.input)) return { ok: false, reason: 'Needs Arctic Char from Kettle Lake.' };
+    const qty = clean ? (lvl >= 20 ? 3 : lvl >= 6 ? 2 : 1) : 1;
+    const added = addItem(rules, 'broth', qty);
+    const up = addXp(rules, 'cooking', clean ? 28 : 20);
+    return { ok: true, item: 'broth', added, wanted: qty, xp: clean ? 28 : 20, levelUp: up, full: added < qty };
+  }
+  if (kind === 'carving') {
+    const rec = RECIPES.carving;
+    if (!spendCost(rules, rec.input)) return { ok: false, reason: 'Needs Split Timber from Tally Woods.' };
+    const qty = clean && lvl >= 10 ? 2 : 1;
+    const added = addItem(rules, 'carving', qty);
+    const up = addXp(rules, 'carving', clean ? 26 : 19);
+    return { ok: true, item: 'carving', added, wanted: qty, xp: clean ? 26 : 19, levelUp: up, full: added < qty };
+  }
+  return { ok: false, reason: 'Unknown trade.' };
+}
+
+// Neighbour trade exchange: if player brings what the neighbour asked for, trade for rope or coal.
+export function interactNeighbour(rules, neighbour) {
+  const already = rules.helpedNeighbours.has(neighbour.id);
+  const w = neighbour.wants;
+  if (w && hasCost(rules, { [w.item]: w.count })) {
+    spendCost(rules, { [w.item]: w.count });
+    const g = neighbour.gives;
+    addItem(rules, g.item, g.count);
+    rules.helpedNeighbours.add(neighbour.id);
+    return { kind: 'traded', line: neighbour.thanks, gave: g };
+  }
+  if (noticingLevel(rules) >= 1 && neighbour.noticingLine && already) {
+    return { kind: 'noticing', line: neighbour.noticingLine };
+  }
+  return { kind: already ? 'after' : 'greet', line: already ? neighbour.after : neighbour.greet };
+}
+
+// Award passive Mushing & Skiing XP from real travel (drifts, jumps, fast distance).
+export function recordTravelProgress(rules, player, stepDist, justJumped, justDrifted, dt) {
+  if (rules.warmthTimer > 0) rules.warmthTimer = Math.max(0, rules.warmthTimer - dt);
+  if (player.mode === 'sleigh') {
+    if (player.speed > 10) rules.mushDistAcc += stepDist;
+    if (rules.mushDistAcc >= 85) {
+      rules.mushDistAcc -= 85;
+      addXp(rules, 'mushing', 14);
+    }
+    if (justJumped) addXp(rules, 'mushing', 22);
+    if (justDrifted) addXp(rules, 'mushing', 18);
+  } else if (player.mode === 'skis') {
+    if (player.speed > 5) rules.skiDistAcc += stepDist;
+    if (rules.skiDistAcc >= 75) {
+      rules.skiDistAcc -= 75;
+      addXp(rules, 'skiing', 16);
+    }
+    if (justJumped) addXp(rules, 'skiing', 20);
+  }
+}
+
 export function computeMood(worldTime, override = null) {
   if (override === 'day' || override === 'night' || override === 'storm') return override;
   const dayIndex = Math.floor(worldTime / DAY_LENGTH);
   const tod = ((worldTime % DAY_LENGTH) + DAY_LENGTH) % DAY_LENGTH;
-  // Roughly one storm every third day (day 2, 5, 8... or seeded hash < 0.34, never on first few minutes of day 0)
   const isStormDay = dayIndex > 0 && ((dayIndex % 3 === 2) || hash(dayIndex + 1, 19) < 0.12);
   if (isStormDay && tod >= 340 && tod < 560) return 'storm';
   return tod < 600 ? 'day' : 'night';
@@ -60,7 +270,6 @@ export function advanceClock(rules, dt) {
   return changed ? nextMood : null;
 }
 
-// Mark valley cells explored within radius around (x, z) so the printed map reveals only where you've been.
 export function revealMap(rules, x, z, radius = 165) {
   const spanX = VALLEY.xMax - VALLEY.xMin;
   const spanZ = VALLEY.zMax - VALLEY.zMin;
@@ -69,14 +278,11 @@ export function revealMap(rules, x, z, radius = 165) {
   const r0 = clamp(Math.floor(((z - radius - VALLEY.zMin) / spanZ) * MAP_ROWS), 0, MAP_ROWS - 1);
   const r1 = clamp(Math.floor(((z + radius - VALLEY.zMin) / spanZ) * MAP_ROWS), 0, MAP_ROWS - 1);
   const r2 = radius * radius;
-
   for (let r = r0; r <= r1; r++) {
     const cz = VALLEY.zMin + ((r + 0.5) / MAP_ROWS) * spanZ;
     for (let c = c0; c <= c1; c++) {
       const cx = VALLEY.xMin + ((c + 0.5) / MAP_COLS) * spanX;
-      if ((cx - x) * (cx - x) + (cz - z) * (cz - z) <= r2) {
-        rules.explored[r * MAP_COLS + c] = 1;
-      }
+      if ((cx - x) * (cx - x) + (cz - z) * (cz - z) <= r2) rules.explored[r * MAP_COLS + c] = 1;
     }
   }
 }

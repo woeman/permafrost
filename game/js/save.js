@@ -1,22 +1,132 @@
 // One save slot in localStorage ('permafrost-1'), safely wrapped in try/catch.
+// Handles no save, old v1 saves, and broken/corrupt saves gracefully without losing valid data.
 
-const KEY = 'permafrost-1';
+import { clamp } from '../../art-direction/js/kit.js';
+import { ITEMS, TRADE_IDS } from '../content/things.js';
+import { createRulesState, MAP_COLS, MAP_ROWS, packCapacity, packUsed, addItem } from './rules.js';
+
+export const SAVE_KEY = 'permafrost-1';
+export const SAVE_VERSION = 2;
+
+export function serializeSave(rules, player = null) {
+  let exploredHex = '';
+  for (let i = 0; i < rules.explored.length; i += 4) {
+    const nibble = (rules.explored[i] ? 8 : 0)
+                 | (rules.explored[i + 1] ? 4 : 0)
+                 | (rules.explored[i + 2] ? 2 : 0)
+                 | (rules.explored[i + 3] ? 1 : 0);
+    exploredHex += nibble.toString(16);
+  }
+  return {
+    v: SAVE_VERSION,
+    printModeIndex: rules.printModeIndex,
+    bestRunTime: rules.bestRunTime,
+    worldTime: Math.round(rules.worldTime),
+    xp: { ...rules.xp },
+    noticingXp: rules.noticingXp || 0,
+    pack: { ...rules.pack },
+    helpedNeighbours: [...rules.helpedNeighbours],
+    discoveredFinds: [...rules.discoveredFinds],
+    exploredHex,
+    player: player ? {
+      mode: player.mode,
+      x: +player.x.toFixed(2),
+      z: +player.z.toFixed(2),
+      yaw: +player.yaw.toFixed(3),
+    } : null,
+  };
+}
+
+// Safely hydrates a RulesState from raw JSON string or object (handles null, corrupt JSON, old v1 saves).
+export function applySaveData(raw, rules = createRulesState()) {
+  if (!raw) return { rules, playerPos: null, migrated: false, ok: true };
+  let data = raw;
+  if (typeof raw === 'string') {
+    try { data = JSON.parse(raw); } catch { return { rules, playerPos: null, migrated: false, ok: false }; }
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { rules, playerPos: null, migrated: false, ok: false };
+  }
+
+  const version = typeof data.v === 'number' ? data.v : 1;
+  const migrated = version < SAVE_VERSION;
+
+  if (typeof data.printModeIndex === 'number' && Number.isFinite(data.printModeIndex)) {
+    rules.printModeIndex = clamp(Math.floor(data.printModeIndex), 0, 2);
+  }
+  if (typeof data.bestRunTime === 'number' && Number.isFinite(data.bestRunTime) && data.bestRunTime > 0) {
+    rules.bestRunTime = data.bestRunTime;
+  }
+  if (typeof data.worldTime === 'number' && Number.isFinite(data.worldTime) && data.worldTime >= 0) {
+    rules.worldTime = data.worldTime;
+  }
+  if (data.xp && typeof data.xp === 'object') {
+    for (const id of TRADE_IDS) {
+      const val = Number(data.xp[id]);
+      if (Number.isFinite(val) && val >= 0) rules.xp[id] = Math.min(100000, Math.floor(val));
+    }
+  }
+  if (typeof data.noticingXp === 'number' && Number.isFinite(data.noticingXp) && data.noticingXp >= 0) {
+    rules.noticingXp = clamp(data.noticingXp, 0, 100);
+  }
+  // Restore pack items strictly within pack capacity
+  rules.pack = {};
+  if (data.pack && typeof data.pack === 'object') {
+    for (const [id, qty] of Object.entries(data.pack)) {
+      if (!ITEMS[id]) continue;
+      const n = Math.floor(Number(qty));
+      if (Number.isFinite(n) && n > 0 && packUsed(rules) < packCapacity(rules)) {
+        addItem(rules, id, n);
+      }
+    }
+  }
+  if (Array.isArray(data.helpedNeighbours)) {
+    for (const id of data.helpedNeighbours) if (typeof id === 'string') rules.helpedNeighbours.add(id);
+  }
+  if (Array.isArray(data.discoveredFinds)) {
+    for (const id of data.discoveredFinds) if (typeof id === 'string') rules.discoveredFinds.add(id);
+  }
+  if (typeof data.exploredHex === 'string' && data.exploredHex.length === (MAP_COLS * MAP_ROWS) / 4) {
+    for (let i = 0; i < data.exploredHex.length; i++) {
+      const nib = parseInt(data.exploredHex[i], 16);
+      if (Number.isNaN(nib)) continue;
+      rules.explored[i * 4]     = (nib & 8) ? 1 : 0;
+      rules.explored[i * 4 + 1] = (nib & 4) ? 1 : 0;
+      rules.explored[i * 4 + 2] = (nib & 2) ? 1 : 0;
+      rules.explored[i * 4 + 3] = (nib & 1) ? 1 : 0;
+    }
+  }
+
+  let playerPos = null;
+  if (data.player && typeof data.player === 'object') {
+    const { x, z, yaw, mode } = data.player;
+    if (Number.isFinite(x) && Number.isFinite(z)) {
+      playerPos = {
+        x: clamp(x, -1180, 1180),
+        z: clamp(z, -180, 900),
+        yaw: Number.isFinite(yaw) ? yaw : 0,
+        mode: ['sleigh', 'skis', 'foot'].includes(mode) ? mode : 'sleigh',
+      };
+    }
+  }
+
+  return { rules, playerPos, migrated, ok: true };
+}
 
 export function loadSave(storage = globalThis.localStorage) {
   try {
-    const raw = storage?.getItem(KEY);
-    if (!raw) return null;
-    const data = JSON.parse(raw);
-    if (!data || typeof data !== 'object') return null;
-    return data;
+    const raw = storage?.getItem(SAVE_KEY);
+    if (!raw) return applySaveData(null);
+    return applySaveData(raw);
   } catch {
-    return null;
+    return applySaveData(null);
   }
 }
 
-export function writeSave(data, storage = globalThis.localStorage) {
+export function writeSave(rules, player = null, storage = globalThis.localStorage) {
   try {
-    storage?.setItem(KEY, JSON.stringify({ v: 1, ...data }));
+    const payload = serializeSave(rules, player);
+    storage?.setItem(SAVE_KEY, JSON.stringify(payload));
     return true;
   } catch {
     return false;

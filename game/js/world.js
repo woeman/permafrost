@@ -12,6 +12,7 @@ import {
   CHUNK_SIZE, buildRunTrees, buildAllLamps, buildRunRocks, buildCampSheds, generateChunk,
 } from './land.js';
 import { PROPOSALS } from './open.js';
+import { createPeople } from './people.js';
 
 export const DAY = STYLES.find(s => s.id === 'woodcut');
 export const NIGHT = MOODS.night;
@@ -337,11 +338,15 @@ function makeLandmarks(scene, style, isPhone) {
       });
     }
   }
-  // Wooden pier jutting slightly onto Kettle Lake ice
+  // Wooden pier jutting slightly onto Kettle Lake ice + carved fishing hole & ice-saw marker
   const px = PLACES.kettleLake.x + 48, pz = PLACES.kettleLake.z, py = h(px, pz);
   for (let i = 0; i < 6; i++) {
     k.add('wood2', new THREE.CapsuleGeometry(0.18, 2.5, 2, 6), { p: [px - i * 1.1, py + 0.18, pz], r: [Math.PI / 2, 0, 0] });
   }
+  const fhx = -408, fhz = 362, fhy = h(fhx, fhz);
+  k.add('iron', ring(0.55, 0.06, 14), { p: [fhx, fhy + 0.04, fhz], r: [Math.PI / 2, 0, 0] });
+  k.add('black', cyl(0.5, 0.5, 0.04, 14), { p: [fhx, fhy + 0.02, fhz] });
+  k.add('wood', tube([[fhx + 0.85, fhy, fhz], [fhx + 0.55, fhy + 0.85, fhz], [fhx + 0.15, fhy + 1.15, fhz]], 0.025, 8, 5));
 
   // Tally Woods felled timber stack & chopping stumps (340, 360)
   const wx = PLACES.tallyWoods.x, wz = PLACES.tallyWoods.z, wy = h(wx, wz);
@@ -529,11 +534,12 @@ export function createWorld(isPhone) {
 
   const camera = new THREE.PerspectiveCamera(52, 1.6, 0.15, 1450);
 
-  // Rolling snowfield + ICE WALL + Valley landmarks + 12 small finds
+  // Rolling snowfield + ICE WALL + Valley landmarks + 12 small finds + teaching neighbours
   const updateGround = makeGround(scene, DAY, isPhone);
   const wall = makeWall(scene, DAY, isPhone);
   const landmarks = makeLandmarks(scene, DAY, isPhone);
   makeSmallFinds(scene, DAY);
+  const people = createPeople(scene, DAY, isPhone);
 
   // Sleigh + riding musher + 6 huskies + ropes
   const sledGroup = new THREE.Group();
@@ -723,6 +729,7 @@ export function createWorld(isPhone) {
     allLamps,
     nearLamps: [],
     campSheds: landmarks.campSheds,
+    people,
     applyMood,
     prewarmAround(x, z) {
       queueChunksAround(x, z);
@@ -746,6 +753,7 @@ export function createWorld(isPhone) {
       activeDome.position.set(player.x, 0, player.z);
       activeDome.material.uniforms.time.value = t;
       wall.userData.sweep(t);
+      people.update(player, t);
 
       // Shadow frustum tightly follows player (within 22m)
       const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);

@@ -61,6 +61,8 @@ export function createAutoState() {
     lastZ: 0,
     laps: 0,
     targetPlace: null,
+    gatherTimer: 0,
+    gatherMode: false,
   };
 }
 

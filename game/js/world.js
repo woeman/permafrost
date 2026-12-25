@@ -131,14 +131,15 @@ function makeScarf(style, parent, at, len = 1.55) {
   m.castShadow = true;
   m.frustumCulled = false;
   parent.add(m);
-  return (t, speed, steer) => {
+  return (t, speed, steer, floating = 0) => {
     const spd = clamp(speed / 24, 0.15, 1.5);
     const freq = 4.5 + spd * 7.5;
     const stretch = mix(0.68, 1.18, clamp(speed / 30, 0, 1));
     for (let i = 0; i <= n; i++) {
       const u = i / n;
       const droop = (1 - clamp(speed / 10, 0, 1)) * -0.35 * u * u;
-      const y = 0.08 * u + droop + Math.sin(u * 7 - t * freq) * (0.06 + 0.08 * spd) * u;
+      const floatUp = floating * 0.32 * u;
+      const y = 0.08 * u + droop + floatUp + Math.sin(u * 7 - t * freq) * (0.06 + 0.08 * spd) * u;
       const x = Math.sin(u * 5 - t * (freq * 0.72)) * (0.05 + 0.07 * spd) * u - steer * 0.3 * u * u;
       for (let s = 0; s < 2; s++) {
         a.setXYZ(i * 2 + s, x + (s ? 0.035 : -0.035), y + (s ? 0.095 : -0.095) * (1 - u * 0.18), -u * len * stretch);
@@ -1786,9 +1787,11 @@ export function createWorld(isPhone) {
       }
 
       if (onSleigh) {
+        // Part 2: Musher crouches into the jump hold, scarf floats buoyantly in the air!
+        riderMusher.position.y = 0.06 - (player.crouch || 0) * 0.16;
         riderMusher.rotation.z = -player.steerVisual * 0.16;
-        riderMusher.rotation.x = clamp(player.speed / 36, 0, 1) * 0.14;
-        updateRiderScarf(t, player.speed, player.steerVisual);
+        riderMusher.rotation.x = clamp(player.speed / 36, 0, 1) * 0.14 + (player.crouch || 0) * 0.24;
+        updateRiderScarf(t, player.speed, player.steerVisual, player.grounded ? 0 : 1);
       } else if (player.mode === 'skis') {
         const hbRoll = player.herringbone > 0 && player.speed < 5 ? Math.sin(player.herringbone) * 0.12 : 0;
         const tuckPitch = player.tucking ? 0.24 : 0;
@@ -1802,17 +1805,19 @@ export function createWorld(isPhone) {
         updateFootScarf(t, player.speed + 2, player.steerVisual);
       }
 
-      // Update instanced 6-husky pack + dynamic harness ropes anchored to the sleigh
+      // Update instanced 6-husky pack + dynamic harness ropes (sag slack in the air, snap tight on landing!)
       dogPack.setVisible(showHuskyTeam);
       if (showHuskyTeam) {
         dogPack.update(player.dogs, player, t);
         const afx = Math.sin(anchor.yaw), afz = Math.cos(anchor.yaw);
         const bowX = anchor.x + afx * 1.72, bowY = anchor.y + 0.52, bowZ = anchor.z + afz * 1.72;
+        const slackDip = (onSleigh ? (player.ropeSlack || 0) : 0) * 0.36;
         const spine = [[bowX, bowY, bowZ]];
         for (let row = 0; row < 3; row++) {
           const dA = player.dogs.find(d => d.row === row && d.side === 1);
           const dB = player.dogs.find(d => d.row === row && d.side === -1);
-          const mx = (dA.x + dB.x) * 0.5, mz = (dA.z + dB.z) * 0.5, my = (dA.y + dB.y) * 0.5 + 0.56;
+          const mx = (dA.x + dB.x) * 0.5, mz = (dA.z + dB.z) * 0.5;
+          const my = (dA.y + dB.y) * 0.5 + 0.56 - slackDip * (row === 1 ? 1.15 : 0.75);
           spine.push([mx, my, mz]);
           ropes.set(row, spine[row][0], spine[row][1], spine[row][2], mx, my, mz);
           const baseIdx = 3 + row * 2;
@@ -1831,10 +1836,15 @@ export function createWorld(isPhone) {
         const ag = (t * (1.5 + spFactor * 0.9) + (i / n) * 7.3 + hash(i, 1)) % 1;
         const k = hash(i, 3);
         const side = i % 2 ? 1 : -1;
-        if (landAmt > 0.05 && i % 3 === 0) {
-          const ang = hash(i, 6) * TAU;
-          const rad = (0.5 + ag * 4.2) * landAmt;
-          return [player.x + Math.cos(ang) * rad, player.y + (1.4 + k * 1.4) * ag * landAmt - 1.3 * ag * ag, player.z + Math.sin(ang) * rad, 0.28 + ag * 0.95 * landAmt, 0.8 * landAmt * (1 - ag)];
+        if (landAmt > 0.05 && i % 2 === 0) {
+          // Part 2: Carved symmetrical fan of bare-paper snow bursting outward to both sides of the runners!
+          const sideSign = i % 4 === 0 ? 1 : -1;
+          const fanSpread = (0.45 + k * 0.55) * sideSign;
+          const backSweep = -0.35 - k * 1.8;
+          const outDist = (0.7 + ag * 5.2) * landAmt;
+          const ex = player.x + rx * (fanSpread * outDist) + fx * (backSweep * ag * landAmt);
+          const ez = player.z + rz * (fanSpread * outDist) + fz * (backSweep * ag * landAmt);
+          return [ex, player.y + (1.7 + k * 1.6) * ag * landAmt - 1.5 * ag * ag, ez, 0.34 + ag * 1.15 * landAmt, 0.88 * landAmt * (1 - ag)];
         }
         if (!player.grounded || (spFactor < 0.05 && landAmt <= 0.05)) {
           return [player.x, player.y - 40, player.z, 0, 0];

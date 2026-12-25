@@ -30,7 +30,7 @@ import { PROPOSALS, OPEN } from './open.js';
 import { loadSave, writeSave } from './save.js';
 import {
   unlockAudio, setMuted, updateSoundscape,
-  playLowBell, playCityBell, playBark, playStrike, playHammer,
+  playLowBell, playCityBell, playBark, playStrike, playHammer, playLandingThud,
 } from './sound.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -708,6 +708,7 @@ let lastNow = performance.now();
 let acc = 0, noticeTick = 0, townSoundTick = 0, shiftBellTick = 0;
 let lastFlightZone = 'ground';
 let lastBarkTimer = 0;
+let lastLandingBurst = 0;
 let timeScale = 1;
 
 function readPlayerInput() {
@@ -720,7 +721,9 @@ function readPlayerInput() {
   const input = {
     throttle: clamp(throttle, -1, 1),
     steer: clamp(steer, -1, 1),
-    brake: held.has(' ') || touch.brake,
+    // Part 2: Space jumps on sleigh, skis, and foot; Space still brakes while flying; S brakes on sleigh!
+    jump: held.has(' ') || touch.jump,
+    brake: (player.mode === 'flying' && held.has(' ')) || touch.brake,
     burst: held.has('shift') || touch.burst,
     pat: patPressed,
   };
@@ -884,6 +887,10 @@ requestAnimationFrame(tick);
       playBark(0.96 + (frameCount % 3) * 0.06);
     }
     lastBarkTimer = player.barkTimer;
+    if (player.landingBurst > lastLandingBurst + 0.25 && player.grounded) {
+      playLandingThud(player.landingClean > 0.5);
+    }
+    lastLandingBurst = player.landingBurst;
 
     flushLevelUps();
     if (frameCount % 12 === 0) revealMap(rules, player.x, player.z, 205);

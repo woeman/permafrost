@@ -87,7 +87,7 @@ Every sign from the `ART-DIRECTION.md` table is implemented quietly without any 
 ## Overnight Build Progress
 
 - [x] **Part 1. Remove the traps** — Neighbours ask before every trade (declinable via `Esc`), pack items can be put down (`E`/`X` in `Q`), work stations take priority over neighbours (100% of every station's disc works), save restore places player safely on the snow pushed clear of obstacles, `R` only rotates buildings, smooth sliding collisions on bunkers/sheds/buildings with a reserved clear settlement road exit. (`24/24` tests passing including pack-full-of-rope, refused trade, work-spot share, save restore & obstacle sliding; verified in Chrome: `0 errors`).
-- [ ] **Part 2. Space jumps**
+- [x] **Part 2. Space jumps** — `S` brakes on the sleigh with full old-Space stopping power; `Space` taps for a ~1.2 m hop and holds up to 0.6 s to crouch the team for a ~3.0 m leap (plus crest bonus, 0.12 s pre-landing buffer, 0.10 s coyote window, no double jump). Dogs leave the snow in a front-to-back wave, lines go slack then snap tight, scarf floats, landing throws a carved snow fan with a clean-landing push and zero tips. (`game/tests/jump.test.mjs` 5/5 passed, `sleigh.test.mjs` untouched, verified mid-air & touchdown in Chrome).
 - [ ] **Part 3. A camera that goes where I look**
 - [ ] **Part 4. Hold F**
 - [ ] **Part 5. The build-up**

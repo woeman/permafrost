@@ -340,3 +340,21 @@ export function playStrike(clean = true) {
   osc.start(now);
   osc.stop(now + 0.12);
 }
+
+// Crisp snow landing crunch + taut rope snap when touching down from a jump (Part 2).
+export function playLandingThud(clean = false) {
+  const c = ensureAudio();
+  if (!c || !master) return;
+  const now = c.currentTime;
+  const osc = c.createOscillator();
+  const g = c.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(clean ? 135 : 105, now);
+  osc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+  g.gain.setValueAtTime(0.14, now);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+  osc.connect(g);
+  g.connect(master);
+  osc.start(now);
+  osc.stop(now + 0.17);
+}

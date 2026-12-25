@@ -58,3 +58,38 @@ export const STATIONS = [
   { id: 'cook1',  kind: 'cooking', label: 'Cook broth',   x: -160, z: 480, r: 7.5 },
   { id: 'carve1', kind: 'carving', label: 'Carve wood',   x: -156, z: 477, r: 7.5 },
 ];
+
+// Camp workers up behind the ridge (Section 8.4): funny, tired, skilled, careful who listens.
+// They only give their real names if you ask twice on different days.
+export const CAMP_WORKERS = [
+  {
+    id: 'petra',
+    realName: 'Petra',
+    x: -222,
+    z: 562,
+    ry: 2.5,
+    firstDay: 'Mind the tally slate by the bench. One extra toy duck does not clear the boot ledger.',
+    secondDay: 'Petra, since you came back another day. Look at the hinges on this little wooden sleigh.',
+    noticingLine: 'Your town lights looked lovely from here last night. Made the sheds nice and sleepy.',
+  },
+  {
+    id: 'tomas',
+    realName: 'Tomas',
+    x: -206,
+    z: 565,
+    ry: 2.8,
+    firstDay: 'Quiet when the shift bell swings. Shoes stay locked till the crate sleigh clears the ridge.',
+    secondDay: 'Call me Tomas. I sand the rocking horses twice. Children notice splinters faster than clerks do.',
+    noticingLine: 'You came up on skis, did you? Smart. No lantern to tell the watchtowers where you are.',
+  },
+  {
+    id: 'sora',
+    realName: 'Sora',
+    x: -214,
+    z: 556,
+    ry: 2.6,
+    firstDay: 'Long shift, thin soup, bright paint. Nobody up on the terrace complains about the brushwork.',
+    secondDay: 'Sora. Ask again tomorrow and I might lend you my good chisel for half a shift.',
+    noticingLine: 'Everyone wears that bright wool scarf sooner or later. Warmest colour on the sheet.',
+  },
+];

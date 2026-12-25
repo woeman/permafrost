@@ -8,6 +8,7 @@ import { STATIONS } from '../content/talk.js';
 import {
   MAP_COLS, MAP_ROWS, isExplored,
   tradeLevel, xpForLevel, nextUnlock, packCapacity, packUsed, countItem, nextBuildStep, hasCost,
+  activeErrandTitle,
 } from './rules.js';
 
 const PAT_LINES = [
@@ -47,6 +48,7 @@ export function createStrips() {
   const elSpeech = document.getElementById('strip-speech');
   const elSpeechName = document.getElementById('speech-name');
   const elSpeechText = document.getElementById('speech-text');
+  const elSpeechHint = document.getElementById('speech-hint');
   const elLevel = document.getElementById('strip-level');
   const elGather = document.getElementById('strip-gather');
   const elGatherTitle = document.getElementById('gather-title');
@@ -84,18 +86,33 @@ export function createStrips() {
   let roller = null;
   let gather = null; // { kind, elapsed, duration, sweetCenter, sweetHalf, pos }
 
-  function showSpeech(name, line, secs = 4.2, speakerObj = null) {
+  let pendingErrandOffer = null; // { resident, errand }
+
+  function showSpeech(name, line, secs = 4.2, speakerObj = null, hint = 'E to continue') {
     elSpeechName.textContent = name;
     elSpeechText.textContent = line;
+    if (elSpeechHint) elSpeechHint.textContent = hint;
     elSpeech.hidden = false;
     speechTimer = secs;
     speaker = speakerObj;
+  }
+
+  function showErrandOffer(resident, errand) {
+    pendingErrandOffer = { resident, errand };
+    showSpeech(resident.name, errand.offer, 999, null, `E accept "${errand.title}" · Esc decline`);
+  }
+
+  function clearErrandOffer() {
+    const p = pendingErrandOffer;
+    pendingErrandOffer = null;
+    return p;
   }
 
   function hideSpeech() {
     elSpeech.hidden = true;
     speechTimer = 0;
     speaker = null;
+    pendingErrandOffer = null;
   }
 
   function showLevelUp(ev) {
@@ -418,11 +435,21 @@ export function createStrips() {
     const fadeOut = auto.active || drivingQuiet > 3.0;
 
     // Errand strip (<= 6 words)
+    const activeTitle = activeErrandTitle(rules);
     if (auto.active) {
       elErrand.textContent = 'Watch me play';
       elErrand.classList.toggle('faded', drivingQuiet > 2.2);
+    } else if (opts.insideBunker) {
+      elErrand.textContent = opts.insideBunker.name;
+      elErrand.classList.remove('faded');
+    } else if (activeTitle) {
+      elErrand.textContent = activeTitle;
+      elErrand.classList.toggle('faded', fadeOut);
+    } else if (rules.gateUnlocked) {
+      elErrand.textContent = 'The gate stands open';
+      elErrand.classList.toggle('faded', fadeOut);
     } else if (rules.helpedNeighbours.size < 3 && player.finished) {
-      elErrand.textContent = 'Help Maren, Olav, and Bram';
+      elErrand.textContent = 'Visit Bunker Row or neighbours';
       elErrand.classList.toggle('faded', fadeOut);
     } else if (player.mode === 'skis') {
       elErrand.textContent = 'On skis across the valley';
@@ -435,7 +462,7 @@ export function createStrips() {
       elErrand.classList.toggle('faded', fadeOut);
     }
 
-    elTime.classList.toggle('faded', fadeOut);
+    elTime.classList.toggle('faded', fadeOut && !opts.insideBunker);
 
     // Build-mode bottom strip (shows current build step & supply costs; no red warnings)
     const buildActive = !!opts.buildCursor?.active;
@@ -462,12 +489,27 @@ export function createStrips() {
 
     // At most 1 contextual action prompt
     const nearNpc = opts.nearNeighbour || null;
+    const nearWorker = opts.nearWorker || null;
+    const nearBunker = opts.nearBunker || null;
     const nearBoard = !!opts.nearNoticeboard;
     const station = findNearbyStation(player);
     const curio = findNearbyCurio(player);
     const dSleigh = Math.hypot(player.x - player.sleigh.x, player.z - player.sleigh.z);
     if (!auto.active && !overlay && !gather && !buildActive && player.tipped <= 0) {
-      if (nearBoard && player.speed < 6.0) {
+      if (opts.insideBunker) {
+        const atDoor = (opts.interiorPlayer?.z || 0) > 4.2;
+        elAction.textContent = atDoor ? 'E  Step outside' : `E  Speak with ${opts.insideBunker.name.split(' ')[0]} · B leave`;
+        elAction.hidden = false;
+        elAction.classList.remove('faded');
+      } else if (nearBunker && player.speed < 8.0) {
+        elAction.textContent = `E  Enter ${nearBunker.name.split(' ')[0]}’s bunker`;
+        elAction.hidden = false;
+        elAction.classList.remove('faded');
+      } else if (nearWorker && player.speed < 6.0) {
+        elAction.textContent = 'E  Talk';
+        elAction.hidden = false;
+        elAction.classList.remove('faded');
+      } else if (nearBoard && player.speed < 6.0) {
         elAction.textContent = 'E  Hands available';
         elAction.hidden = false;
         elAction.classList.remove('faded');
@@ -512,6 +554,9 @@ export function createStrips() {
   return {
     update,
     showSpeech,
+    showErrandOffer,
+    clearErrandOffer,
+    hasErrandOffer: () => !!pendingErrandOffer,
     hideSpeech,
     showLevelUp,
     setMenuOpen,

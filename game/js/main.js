@@ -13,7 +13,10 @@ import {
   performGather, interactNeighbour, recordTravelProgress, eatItem,
   tradeLevel, addNoticing, packUsed, packCapacity,
   placeSettlementBuilding, nextBuildStep, townLitLamps, campLitLamps, addItem,
+  nextResidentErrand, errandStatus, acceptErrand, declineErrand, canCompleteErrand, completeErrand,
+  interactWorker, noticingLevel,
 } from './rules.js';
+import { RESIDENTS } from '../content/residents.js';
 import { TOWN_CENTER } from './town.js';
 import { PROPOSALS, OPEN } from './open.js';
 import { loadSave, writeSave } from './save.js';
@@ -114,7 +117,51 @@ function toggleBuildMode() {
   strips.setMenuOpen(false);
 }
 
+function interactResident(res) {
+  const err = nextResidentErrand(rules, res.id);
+  if (!err) {
+    const line = (noticingLevel(rules) >= 1 && res.noticingLine) ? res.noticingLine : res.idle;
+    strips.showSpeech(res.name, line, 5.2);
+    return;
+  }
+  const st = errandStatus(rules, err.id);
+  if (st === 'active') {
+    if (canCompleteErrand(rules, err)) {
+      const done = completeErrand(rules, err.id);
+      if (done.ok) {
+        playLowBell();
+        strips.showSpeech(res.name, err.complete, 5.5);
+        flushLevelUps();
+        persist();
+        return;
+      }
+    }
+    strips.showSpeech(res.name, err.progress, 4.8);
+    return;
+  }
+  // Fresh OR previously declined errand -> always offered cleanly so you can accept or decline!
+  strips.showErrandOffer(res, err);
+}
+
 function handleActionKey() {
+  if (strips.hasErrandOffer()) {
+    const offer = strips.clearErrandOffer();
+    acceptErrand(rules, offer.errand.id);
+    persist();
+    strips.showSpeech(offer.resident.name, offer.errand.progress, 4.2);
+    return;
+  }
+  if (world.activeBunker) {
+    if (strips.isSpeechOpen()) { strips.hideSpeech(); return; }
+    if (world.interiorPlayer.z > 4.2) {
+      world.exitBunker();
+      camState.initialized = false;
+      strips.hideSpeech();
+      return;
+    }
+    interactResident(world.activeBunker);
+    return;
+  }
   if (world.town.cursor.active) {
     if (!world.town.cursor.valid) {
       strips.showSpeech('Settlement', 'Clear snow is needed before you put that down.', 2.2);
@@ -151,6 +198,24 @@ function handleActionKey() {
     } else {
       strips.showSpeech('Noticeboard', 'Hands available. Warm soup is laid out by the hall door.', 3.8);
     }
+    return;
+  }
+
+  const bunkerRes = world.nearestBunker(player, 13.5);
+  if (bunkerRes && player.speed < 8.0) {
+    auto.active = false;
+    world.enterBunker(bunkerRes);
+    camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1;
+    strips.showSpeech(bunkerRes.name, bunkerRes.greet, 5.5);
+    return;
+  }
+
+  const worker = world.people.nearestWorker(player, 7.5);
+  if (worker && player.speed < 6.0) {
+    const rep = interactWorker(rules, worker);
+    addNoticing(rules, 1);
+    persist();
+    strips.showSpeech(rep.name, rep.line, 5.5, worker);
     return;
   }
 
@@ -202,7 +267,12 @@ function bindKeyboard() {
 
     if (k === 'escape') {
       e.preventDefault();
-      if (world.town.cursor.active) world.town.closeBuildMode();
+      if (strips.hasErrandOffer()) {
+        const offer = strips.clearErrandOffer();
+        declineErrand(rules, offer.errand.id);
+        persist();
+        strips.showSpeech(offer.resident.name, offer.errand.decline, 3.8);
+      } else if (world.town.cursor.active) world.town.closeBuildMode();
       else if (strips.isGathering()) strips.cancelGather();
       else if (strips.isMapOpen()) strips.setMapOpen(false);
       else if (strips.isPackOpen()) strips.setPackOpen(false);
@@ -214,7 +284,13 @@ function bindKeyboard() {
 
     if (k === 'b' && !strips.isMenuOpen() && !strips.isGathering() && !strips.isMapOpen() && !strips.isPackOpen()) {
       e.preventDefault();
-      toggleBuildMode();
+      if (world.activeBunker) {
+        world.exitBunker();
+        camState.initialized = false;
+        strips.hideSpeech();
+      } else {
+        toggleBuildMode();
+      }
       return;
     }
 
@@ -506,7 +582,17 @@ function tick(now) {
       const prevDrift = player.driftBoost;
 
       let inp;
-      if (world.town.cursor.active) {
+      player.gateOpen = !!rules.gateUnlocked;
+      if (world.activeBunker) {
+        const mvX = (held.has('d') || held.has('arrowright') ? 1 : 0) - (held.has('a') || held.has('arrowleft') ? 1 : 0);
+        const mvZ = (held.has('s') || held.has('arrowdown') ? 1 : 0) - (held.has('w') || held.has('arrowup') ? 1 : 0);
+        const ip = world.interiorPlayer;
+        ip.x += mvX * 2.8 * DT;
+        ip.z += mvZ * 2.8 * DT;
+        const r = Math.hypot(ip.x, ip.z);
+        if (r > 4.9) { ip.x = (ip.x / r) * 4.9; ip.z = (ip.z / r) * 4.9; }
+        inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
+      } else if (world.town.cursor.active) {
         // W A S D moves the build ghost across the settlement snow; Shift moves faster
         const mvX = (held.has('a') || held.has('arrowleft') ? 1 : 0) - (held.has('d') || held.has('arrowright') ? 1 : 0);
         const mvZ = (held.has('w') || held.has('arrowup') ? 1 : 0) - (held.has('s') || held.has('arrowdown') ? 1 : 0);
@@ -560,17 +646,25 @@ function tick(now) {
     }
   }
 
-  const nearNeighbour = world.people.nearest(player, 7.5);
+  const nearNeighbour = world.activeBunker ? null : world.people.nearest(player, 7.5);
+  const nearWorker = world.activeBunker ? null : world.people.nearestWorker(player, 7.5);
+  const nearBunker = world.activeBunker ? null : world.nearestBunker(player, 13.5);
   updateCamera(world.camera, camState, player, readCameraControls(), dt, {
     reducedMotion: rules.reducedMotion,
     speaker: strips.getSpeaker(),
+    insideBunker: world.activeBunker,
+    interiorPlayer: world.interiorPlayer,
     buildCursor: world.town.cursor.active ? { ...world.town.cursor, center: TOWN_CENTER } : null,
   });
   world.sync(player, player.t, rules.reducedMotion, rules, dt);
   strips.update(player, auto, rules, dt, {
     printModeLabel: currentPrintMode(rules).label,
     nearNeighbour,
-    nearNoticeboard: world.town.nearNoticeboard(player),
+    nearWorker,
+    nearBunker,
+    insideBunker: world.activeBunker,
+    interiorPlayer: world.interiorPlayer,
+    nearNoticeboard: !world.activeBunker && world.town.nearNoticeboard(player),
     buildCursor: world.town.cursor,
     onGatherFinish: finishGather,
   });
@@ -606,7 +700,7 @@ window.pf = {
     const levels = {};
     for (const k of Object.keys(rules.xp)) levels[k] = tradeLevel(rules, k);
     return {
-      milestone: 4,
+      milestone: 5,
       mode: player.mode,
       mood: rules.currentMood,
       dayNumber: rules.dayNumber,
@@ -624,10 +718,15 @@ window.pf = {
       packOpen: strips.isPackOpen(),
       buildOpen: world.town.cursor.active,
       buildValid: world.town.cursor.valid,
+      insideBunker: world.activeBunker?.id || null,
       buildings: rules.settlement.buildings.length,
       townLamps: townLitLamps(rules),
       campLamps: campLitLamps(rules),
       handsAccepted: rules.settlement.handsAccepted,
+      errandsDone: rules.errands.done.length,
+      errandsActive: [...rules.errands.active],
+      errandsDeclined: [...rules.errands.declined],
+      gateUnlocked: rules.gateUnlocked,
       pack: { ...rules.pack },
       levels,
       finds: rules.discoveredFinds.size,
@@ -636,6 +735,18 @@ window.pf = {
       camZoom: +camState.userZoom.toFixed(3),
       lines: painter.lines,
     };
+  },
+  enterBunker(id) {
+    const r = RESIDENTS.find(x => x.id === id) || RESIDENTS[0];
+    world.enterBunker(r);
+    camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1;
+    strips.showSpeech(r.name, r.greet, 5.5);
+    return r.id;
+  },
+  unlockGate() {
+    rules.gateUnlocked = true;
+    persist();
+    return true;
   },
   give(item, qty = 10) {
     // Helper for inspecting/testing later stages without grinding

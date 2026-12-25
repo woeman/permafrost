@@ -117,6 +117,35 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
   const floorY = h(px, pz) + 0.75;
   if (py < floorY) py = floorY;
 
+  // Inside a round bunker salon: calm, warm framing of the host & signature props; I J K L / U O always work!
+  if (opts.insideBunker) {
+    const ip = opts.interiorPlayer || { x: 0, z: 3.6 };
+    const dist = (asp < 0.85 ? 6.4 : 5.3) * camState.userZoom;
+    const yaw = wrapAngle(camState.userYaw);
+    const pitch = clamp(0.08 + camState.userPitch, -0.14, 0.72);
+    const lookX = 0.15, lookY = 1.48, lookZ = -1.6;
+    const cp = Math.cos(pitch);
+    let cx = lookX + Math.sin(yaw) * cp * dist + ip.x * 0.25;
+    let cz = lookZ + Math.cos(yaw) * cp * dist + (ip.z - 3.6) * 0.25;
+    const cy = clamp(lookY + Math.sin(pitch) * dist + 0.15, 0.5, 4.1);
+    // Keep camera smoothly inside the 5.5 m curved bunker dome
+    const r = Math.hypot(cx, cz);
+    if (r > 5.0) { cx = (cx / r) * 5.0; cz = (cz / r) * 5.0; }
+    const farAway = !camState.initialized || Math.hypot(cam.position.x - cx, cam.position.z - cz) > 12;
+    const k = farAway ? 1.0 : (1 - Math.exp(-7.0 * dt));
+    camState.initialized = true;
+    cam.fov = farAway ? 44 : cam.fov + (44 - cam.fov) * k;
+    cam.position.set(
+      cam.position.x + (cx - cam.position.x) * k,
+      cam.position.y + (cy - cam.position.y) * k,
+      cam.position.z + (cz - cam.position.z) * k,
+    );
+    cam.up.set(0, 1, 0);
+    cam.lookAt(lookX, lookY, lookZ);
+    cam.updateProjectionMatrix();
+    return;
+  }
+
   // In Build Mode (B), overlook the Settlement fire with the camp hill visible behind (matching settlement-woodcut.jpg!)
   // I J K L and U O still freely orbit and zoom the build view.
   if (opts.buildCursor?.active) {

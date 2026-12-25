@@ -5,10 +5,12 @@ import {
   packCapacity, packUsed, addItem, countItem, hasCost, spendCost, performGather, eatItem,
   interactNeighbour, recordTravelProgress,
   TOTAL_VALLEY_LAMPS, townLitLamps, campLitLamps, placeSettlementBuilding,
+  nextResidentErrand, acceptErrand, declineErrand, completeErrand, errandStatus, interactWorker,
 } from '../js/rules.js';
 import { applySaveData, serializeSave, loadSave, writeSave } from '../js/save.js';
 import { TRADES, BUILD_COSTS } from '../content/things.js';
-import { NEIGHBOURS } from '../content/talk.js';
+import { NEIGHBOURS, CAMP_WORKERS } from '../content/talk.js';
+import { ERRANDS } from '../content/errands.js';
 import { snapToRingGrid, canPlaceBuilding, TOWN_CENTER } from '../js/town.js';
 import { createSleighState, stepPlayer, DT } from '../js/travel.js';
 import { createAutoState, startAutoTour, stepAuto } from '../js/auto.js';
@@ -210,4 +212,51 @@ test('lit lamps in the settlement plus lit lamps in the camp always add up to TO
   }
   assert.equal(townLitLamps(reloaded.rules) + campLitLamps(reloaded.rules), TOTAL_VALLEY_LAMPS);
 });
+
+test('all fifteen Bunker Row errands can be declined, returned to, accepted, and completed, unlocking the gate', () => {
+  const rules = createRulesState();
+  // Prepare conditions so every errand can be verified end-to-end
+  rules.flags.visitedGate = true;
+  rules.flags.visitedLowPass = true;
+  rules.stats.peakSleighSpeed = 32;
+  rules.stats.peakSkiSpeed = 20;
+  rules.discoveredFinds.add('mailbox');
+  placeSettlementBuilding(rules, TOWN_CENTER.x + 10, TOWN_CENTER.z, 0, { free: true });
+
+  for (const e of ERRANDS) {
+    // 1) Decline first
+    assert.equal(declineErrand(rules, e.id), true);
+    assert.equal(errandStatus(rules, e.id), 'declined');
+    // 2) Come back to the resident -> same errand is still offered!
+    assert.equal(nextResidentErrand(rules, e.resident)?.id, e.id);
+    // 3) Accept it
+    assert.equal(acceptErrand(rules, e.id), true);
+    assert.equal(errandStatus(rules, e.id), 'active');
+    // 4) Supply required item if item-based & complete
+    if (e.check.type === 'item') rules.pack[e.check.item] = (rules.pack[e.check.item] || 0) + (e.check.qty || 1);
+    const done = completeErrand(rules, e.id);
+    assert.equal(done.ok, true, `failed to complete ${e.id}`);
+    assert.equal(errandStatus(rules, e.id), 'done');
+  }
+
+  assert.equal(rules.errands.done.length, 15);
+  assert.equal(rules.gateUnlocked, true);
+});
+
+test('camp workers withhold their names until asked again on a different day', () => {
+  const rules = createRulesState();
+  const petra = CAMP_WORKERS[0];
+  const day1a = interactWorker(rules, petra);
+  assert.equal(day1a.name, 'Worker');
+  assert.equal(day1a.knowsName, false);
+  // Asking a second time on the SAME day still stays guarded
+  const day1b = interactWorker(rules, petra);
+  assert.equal(day1b.name, 'Worker');
+  // Coming back on Day 2 earns her real name
+  rules.dayNumber = 2;
+  const day2 = interactWorker(rules, petra);
+  assert.equal(day2.name, petra.realName);
+  assert.equal(day2.knowsName, true);
+});
+
 

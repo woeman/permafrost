@@ -12,9 +12,10 @@ import {
   CHUNK_SIZE, buildRunTrees, buildAllLamps, buildRunRocks, buildCampSheds, generateChunk,
 } from './land.js';
 import { PROPOSALS } from './open.js';
-import { createPeople } from './people.js';
+import { createPeople, makeFaceMarks } from './people.js';
 import { createTownVisuals, TOWN_CENTER } from './town.js';
 import { campLitLamps } from './rules.js';
+import { RESIDENTS } from '../content/residents.js';
 
 export const DAY = STYLES.find(s => s.id === 'woodcut');
 export const NIGHT = MOODS.night;
@@ -254,18 +255,25 @@ function makeWall(scene, style, isPhone) {
     sh.holes.push(q);
   };
   k.add('stone', ex(sh => { arch(26, 30)(sh); hollow(sh, 9, 15); }, 9, { bevel: 0.6, n: 12 }), { p: [0, -2, gz] });
-  k.add('iron', ex(arch(18, 24), 2, { n: 12 }), { p: [0, -2, gz + 2] });
-  for (let i = -3; i < 4; i++) {
-    k.add('gold', cyl(0.22, 0.22, 21, 6), { p: [i * 2.4, 7.6, gz + 0.6], s: [1, 1 - Math.abs(i) * 0.09, 1] });
-  }
   k.add('gold', ring(9.3, 0.4, 24, Math.PI), { p: [0, 13, gz - 4.8] });
   k.add('gold', turned([[0, 4.2], [0.8, 4.1], [1.4, 2.8], [1.8, 1], [2.9, 0], [0, 0]], 14), { p: [0, 23.4, gz - 5], s: [1.1, 1.1, 0.5] });
   k.add('black', ball(0.55, 8), { p: [0, 25.6, gz - 6] });
   k.add('black', cyl(0.2, 0.55, 1.6, 7), { p: [0, 24.6, gz - 6.1] });
+  // Crimson gate seal banner (documented in red.js)
+  k.add('red', ex(arch(1.8, 3.6), 0.14, { n: 6 }), { p: [0, 20.6, gz - 5.3] });
   for (const sgn of [1, -1]) {
     k.add('lamp', ball(1, 8), { p: [sgn * 11.6, 16, gz - 5.4] });
     k.add('iron', turned([[1.3, 0], [0.8, 0.8], [0, 1.6]], 8), { p: [sgn * 11.6, 16.7, gz - 5.4] });
   }
+
+  // Movable iron & gold gate portcullis (lifts open when the player's name is on the gate list!)
+  const gateKit = new Kit();
+  gateKit.add('iron', ex(arch(18, 24), 2, { n: 12 }), { p: [0, -2, gz + 2] });
+  for (let i = -3; i < 4; i++) {
+    gateKit.add('gold', cyl(0.22, 0.22, 21, 6), { p: [i * 2.4, 7.6, gz + 0.6], s: [1, 1 - Math.abs(i) * 0.09, 1] });
+  }
+  const portcullis = gateKit.build(style, { shadow: false });
+  G.add(portcullis);
 
   const tallies = [
     [-340, 26], [-260, 29], [-200, 25], [-145, 31], [-98, 24], [-54, 26],
@@ -314,6 +322,12 @@ function makeWall(scene, style, isPhone) {
   });
 
   G.position.set(0, 6, VALLEY.wallZ);
+  let gateLift = 0;
+  G.userData.setGateOpen = (open, dt) => {
+    const target = open ? 15.5 : 0;
+    gateLift += (target - gateLift) * (1 - Math.exp(-2.4 * dt));
+    portcullis.position.y = gateLift;
+  };
   G.userData.sweep = t => beams.forEach((o, i) => {
     o.rotation.y = Math.sin(t * 0.22 + i * 1.7) * 0.52;
     o.rotation.x = -0.32 - 0.06 * Math.sin(t * 0.31 + i);
@@ -518,6 +532,121 @@ function makeRopeRig(scene, style, count) {
   };
 }
 
+// Unasked crimson ribbon tied onto the player's sleigh bow once their name is on the gate list (red.js).
+function makeSleighRibbon(style) {
+  const k = new Kit();
+  for (const s of [1, -1]) {
+    k.add('red', ring(0.11, 0.025, 10), { p: [s * 0.1, 0.62, 1.64], r: [0.2, s * 0.4, s * 0.35] });
+    k.add('red', tube([[s * 0.05, 0.58, 1.64], [s * 0.14, 0.38, 1.56], [s * 0.18, 0.22, 1.46]], 0.024, 6, 5));
+  }
+  k.add('red', ball(0.055, 8), { p: [0, 0.61, 1.66] });
+  return k.build(style, { shadow: false });
+}
+
+// Round, warm, gold subterranean bunker salon (NO straight walls, one wide curved window slit, world.inside = true).
+function createBunkerScene(style, isPhone) {
+  const scene = new THREE.Scene();
+  const n = isPhone ? 18 : 30;
+  const k = new Kit();
+
+  // Domed curved outer shell (no straight walls anywhere!) — calm slate stone interior
+  k.add('stone', turned([[0, 5.1], [2.4, 4.9], [4.6, 4.0], [5.85, 2.3], [6.1, 0], [5.9, -0.3]], n));
+  // Circular timber floor & woven round rug with brass rim
+  k.add('wood', cyl(6.1, 6.1, 0.16, n), { p: [0, -0.08, 0] });
+  k.add('wall', cyl(3.3, 3.3, 0.05, n), { p: [0, 0.025, -0.4] });
+  k.add('gold', ring(3.25, 0.05, n, TAU, 5), { p: [0, 0.055, -0.4], r: [Math.PI / 2, 0, 0] });
+  // One wide curved horizontal gold-mullioned window slit overlooking the tundra (-Z wall)
+  k.add('window', new THREE.CylinderGeometry(5.65, 5.65, 1.05, n, 1, true, Math.PI - 0.68, 1.36), { p: [0, 2.05, 0] });
+  for (let i = -3; i <= 3; i++) {
+    const a = Math.PI + i * 0.2;
+    k.add('gold', cyl(0.04, 0.04, 1.15, 6), { p: [Math.sin(a) * 5.56, 2.05, Math.cos(a) * 5.56] });
+  }
+  k.add('gold', ring(5.55, 0.06, n, 1.44), { p: [0, 1.52, 0], r: [Math.PI / 2, 0, Math.PI * 0.5 - 0.72] });
+  k.add('gold', ring(5.55, 0.06, n, 1.44), { p: [0, 2.58, 0], r: [Math.PI / 2, 0, Math.PI * 0.5 - 0.72] });
+  // Curved arched brass exit door at +Z
+  k.add('wood', ex(arch(1.45, 2.3), 0.14, { n: 8 }), { p: [0, 0, 5.72] });
+  k.add('gold', ring(0.76, 0.05, 14, Math.PI), { p: [0, 1.58, 5.62] });
+  // Round low salon table & standing brass lamp beside the resident
+  k.add('wood2', turned([[0.65, 0], [0.22, 0.18], [0.16, 0.7], [0.95, 0.76], [0.95, 0.84], [0, 0.84]], 18), { p: [-1.45, 0, -1.6] });
+  k.add('gold', turned([[0.28, 0], [0.06, 0.15], [0.05, 1.85], [0.2, 2.0]], 12), { p: [1.85, 0, -2.1] });
+  k.add('lamp', ball(0.2, 10), { p: [1.85, 2.15, -2.1] });
+  scene.add(k.build(style, { shadow: false }));
+
+  // Bespoke prop group swapped per resident (zero cubes — all turned/tube/ring/arch!)
+  const props = {};
+  // 1) Corwin: curved wine rack with bottles
+  {
+    const pk = new Kit();
+    pk.add('wood', ex(arch(1.7, 2.1), 0.42, { n: 8 }), { p: [-3.4, 0, -2.2], r: [0, 0.55, 0] });
+    for (let r = 0; r < 3; r++) for (let c = -1; c <= 1; c++) {
+      pk.add('iron', cyl(0.08, 0.08, 0.55, 7), { p: [-3.3 + c * 0.34, 0.45 + r * 0.44, -2.05], r: [Math.PI / 2, 0.55, 0] });
+    }
+    props.wineRack = pk.build(style, { shadow: false });
+  }
+  // 2) Philippa: five gilded oval board portraits curving along the round wall
+  {
+    const pk = new Kit();
+    for (let i = -2; i <= 2; i++) {
+      const a = -0.8 + i * 0.24;
+      pk.add('gold', ring(0.38, 0.045, 14), { p: [Math.sin(a) * 5.2, 2.0, Math.cos(a) * -5.2], r: [0, -a, 0], s: [0.8, 1.15, 1] });
+      pk.add('paper', cyl(0.32, 0.32, 0.04, 12), { p: [Math.sin(a) * 5.22, 2.0, Math.cos(a) * -5.22], r: [Math.PI / 2, 0, a], s: [0.8, 1, 1.1] });
+    }
+    props.portraits = pk.build(style, { shadow: false });
+  }
+  // 3) Dunstan: his famous curved ergonomic lounge chair
+  {
+    const pk = new Kit();
+    pk.add('wood2', tube([[0, 0.1, 0], [0, 0.55, 0.3], [0, 0.65, -0.35], [0, 1.35, -0.75]], 0.24, 14, 7), { p: [-2.8, 0, -1.6], r: [0, 0.7, 0], s: [1.5, 1, 1] });
+    pk.add('gold', ring(0.55, 0.04, 14), { p: [-2.8, 0.1, -1.6], r: [Math.PI / 2, 0, 0] });
+    props.chair = pk.build(style, { shadow: false });
+  }
+  // 4) Harriet: indoor brass weathervane bolted to a stone plinth
+  {
+    const pk = new Kit();
+    pk.add('stone', turned([[0.45, 0], [0.35, 0.9], [0.42, 1.0], [0, 1.0]], 12), { p: [-2.8, 0, -1.9] });
+    pk.add('gold', cyl(0.035, 0.035, 1.5, 8), { p: [-2.8, 1.7, -1.9] });
+    pk.add('gold', tube([[-3.4, 2.25, -1.9], [-2.2, 2.25, -1.9]], 0.03, 6, 5));
+    pk.add('gold', turned([[0, 0.22], [0.1, 0.08], [0, 0]], 8), { p: [-2.2, 2.25, -1.9], r: [0, 0, -Math.PI / 2] });
+    props.vane = pk.build(style, { shadow: false });
+  }
+  // 5) Alastair: three tall curved clocks
+  {
+    const pk = new Kit();
+    for (let i = 0; i < 3; i++) {
+      const x = -3.4 + i * 1.0, z = -2.8 + i * 0.45;
+      pk.add('wood', turned([[0.36, 0], [0.28, 1.8], [0.34, 2.2], [0.2, 2.55], [0, 2.65]], 10), { p: [x, 0, z] });
+      pk.add('paper', ball(0.22, 10), { p: [x, 1.95, z + 0.24], s: [1, 1, 0.2] });
+    }
+    props.clocks = pk.build(style, { shadow: false });
+  }
+  for (const p of Object.values(props)) { p.visible = false; scene.add(p); }
+
+  // Calm interior lighting: large quiet areas of slate, one well-lit subject (Section 3.5)
+  scene.add(new THREE.HemisphereLight('#b8b8b8', '#444444', 0.55));
+  const keyLight = new THREE.DirectionalLight('#ffffff', 2.2);
+  keyLight.position.set(2.5, 4.2, 4.5);
+  scene.add(keyLight);
+  const lamp = new THREE.PointLight('#ffffff', 16, 12, 1.6);
+  lamp.position.set(1.85, 2.2, -1.5);
+  scene.add(lamp);
+
+  // Resident figure (clean bare-paper face facing +Z toward the player & key light!)
+  const host = get('musher', isPhone ? 'lo' : 'hi').build(style, { shadow: false });
+  host.add(makeFaceMarks(style));
+  host.position.set(0.35, 0, -2.0);
+  host.rotation.y = 0.05;
+  scene.add(host);
+
+  return {
+    scene,
+    props,
+    host,
+    setResident(res) {
+      for (const [k, obj] of Object.entries(props)) obj.visible = k === res.prop;
+    },
+  };
+}
+
 export function createWorld(isPhone) {
   const lod = isPhone ? 'lo' : 'hi';
   const scene = new THREE.Scene();
@@ -568,14 +697,22 @@ export function createWorld(isPhone) {
   const people = createPeople(scene, DAY, isPhone);
   const town = createTownVisuals(scene, DAY, isPhone);
 
-  // Sleigh + riding musher + 6 huskies + ropes
+  // Sleigh + riding musher + unasked crimson ribbon (appears once on the gate list!) + 6 huskies + ropes
   const sledGroup = new THREE.Group();
   scene.add(sledGroup);
   sledGroup.add(get('sled', lod).build(DAY));
+  const sleighRibbon = makeSleighRibbon(DAY);
+  sleighRibbon.visible = false;
+  sledGroup.add(sleighRibbon);
   const riderMusher = get('musher', lod).build(DAY);
   riderMusher.position.set(0, 0.06, -1.12);
   sledGroup.add(riderMusher);
   const updateRiderScarf = makeScarf(DAY, riderMusher, [0, 1.38, -0.1]);
+
+  // Round warm underground bunker salon (activated cleanly on entering any of the 5 bunkers)
+  const bunkerInterior = createBunkerScene(DAY, isPhone);
+  let activeBunker = null; // null | RESIDENT object
+  const interiorPlayer = { x: 0, z: 3.6, yaw: Math.PI };
 
   // Separate skier & walking musher actors (shown when mode === 'skis' or 'foot')
   const skierGroup = new THREE.Group();
@@ -746,12 +883,15 @@ export function createWorld(isPhone) {
   let lastPoolX = -1e9, lastPoolZ = -1e9;
 
   const world = {
-    scene,
+    get scene() { return activeBunker ? bunkerInterior.scene : scene; },
+    outdoorScene: scene,
     camera,
     style: DAY,
     mood: 'day',
     sunDir: domes.day.userData.dir,
-    inside: false,
+    get inside() { return !!activeBunker; },
+    get activeBunker() { return activeBunker; },
+    interiorPlayer,
     get trees() { return activeTrees; },
     allLamps,
     nearLamps: [],
@@ -759,6 +899,26 @@ export function createWorld(isPhone) {
     people,
     town,
     applyMood,
+    enterBunker(resident) {
+      activeBunker = resident;
+      bunkerInterior.setResident(resident);
+      interiorPlayer.x = 0;
+      interiorPlayer.z = 3.6;
+      interiorPlayer.yaw = Math.PI;
+    },
+    exitBunker() {
+      const was = activeBunker;
+      activeBunker = null;
+      return was;
+    },
+    nearestBunker(player, maxDist = 13.5) {
+      let best = null, bestD = maxDist;
+      for (const r of RESIDENTS) {
+        const d = Math.hypot(player.x - r.bunker.x, player.z - r.bunker.z);
+        if (d < bestD) { bestD = d; best = r; }
+      }
+      return best;
+    },
     prewarmAround(x, z) {
       queueChunksAround(x, z);
       while (chunkQueue.length > 0) stepStreamBudget();
@@ -781,10 +941,16 @@ export function createWorld(isPhone) {
       activeDome.position.set(player.x, 0, player.z);
       activeDome.material.uniforms.time.value = t;
       wall.userData.sweep(t);
+      wall.userData.setGateOpen(!!rules?.gateUnlocked && player.z > 820, dt);
+      sleighRibbon.visible = !!rules?.gateUnlocked;
       people.update(player, t);
       if (rules) {
         town.update(t, dt, rules);
         landmarks.updateCampLamps(campLitLamps(rules));
+      }
+      if (activeBunker) {
+        bunkerInterior.host.rotation.y = Math.atan2(interiorPlayer.x - 0.35, interiorPlayer.z + 2.0);
+        return;
       }
 
       // Shadow frustum tightly follows player (within 22m)

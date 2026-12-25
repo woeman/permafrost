@@ -9,4 +9,6 @@ export const RED = {
   'neighbours’ scarves': 'wool from his depot, matching settlement-night.jpg',
   'settlement doors (cabin, kennel, workshop, hall)': 'timber milled and supplied from his depot',
   'glasshouse tomato': 'grown under glass heated by his coal',
+  'unasked sleigh ribbon': 'tied onto your sleigh bow once your name enters the gate list',
+  'gate seal ribbon': 'his crimson seal on the northern gate arch',
 };

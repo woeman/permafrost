@@ -5,6 +5,7 @@
 import { clamp, hash } from '../../art-direction/js/kit.js';
 import { VALLEY } from './land.js';
 import { ITEMS, BASE_PACK_LIMIT, TRADES, TRADE_IDS, RECIPES, BUILD_COSTS } from '../content/things.js';
+import { ERRANDS } from '../content/errands.js';
 import { PROPOSALS } from './open.js';
 
 export const DAY_LENGTH = 960; // 16-minute full day
@@ -76,6 +77,22 @@ export function createRulesState() {
       buildings: [], // [{ stepIndex, id, model, x, z, ry }]
       handsAccepted: false,
     },
+    // Bunker Row & Gate (Milestone 5): 15 errands, travel flags, worker talk days, gate access
+    errands: {
+      active: [],   // errand IDs currently accepted
+      done: [],     // errand IDs finished
+      declined: [], // errand IDs declined (can always come back and accept!)
+    },
+    flags: {
+      visitedGate: false,
+      visitedLowPass: true,
+    },
+    stats: {
+      peakSleighSpeed: 0,
+      peakSkiSpeed: 0,
+    },
+    workerTalkDays: {}, // workerId -> first dayNumber spoken to
+    gateUnlocked: false, // true once name is on the gate list -> gate opens & red ribbon appears on sleigh
   };
 }
 
@@ -280,6 +297,7 @@ export function interactNeighbour(rules, neighbour) {
 export function recordTravelProgress(rules, player, stepDist, justJumped, justDrifted, dt) {
   if (rules.warmthTimer > 0) rules.warmthTimer = Math.max(0, rules.warmthTimer - dt);
   if (player.mode === 'sleigh') {
+    if (player.speed > rules.stats.peakSleighSpeed) rules.stats.peakSleighSpeed = +player.speed.toFixed(1);
     if (player.speed > 10) rules.mushDistAcc += stepDist;
     if (rules.mushDistAcc >= 85) {
       rules.mushDistAcc -= 85;
@@ -288,6 +306,7 @@ export function recordTravelProgress(rules, player, stepDist, justJumped, justDr
     if (justJumped) addXp(rules, 'mushing', 22);
     if (justDrifted) addXp(rules, 'mushing', 18);
   } else if (player.mode === 'skis') {
+    if (player.speed > rules.stats.peakSkiSpeed) rules.stats.peakSkiSpeed = +player.speed.toFixed(1);
     if (player.speed > 5) rules.skiDistAcc += stepDist;
     if (rules.skiDistAcc >= 75) {
       rules.skiDistAcc -= 75;
@@ -295,6 +314,102 @@ export function recordTravelProgress(rules, player, stepDist, justJumped, justDr
     }
     if (justJumped) addXp(rules, 'skiing', 20);
   }
+  if (player.z >= 878) rules.flags.visitedGate = true;
+  if (player.z <= 28 && Math.abs(player.x) < 40) rules.flags.visitedLowPass = true;
+}
+
+// ---------- Bunker Row Errands (Milestone 5) ----------
+export function getErrand(id) {
+  return ERRANDS.find(e => e.id === id) || null;
+}
+
+export function nextResidentErrand(rules, residentId) {
+  const list = ERRANDS.filter(e => e.resident === residentId).sort((a, b) => a.order - b.order);
+  for (const e of list) {
+    if (!rules.errands.done.includes(e.id)) return e;
+  }
+  return null;
+}
+
+export function errandStatus(rules, errandId) {
+  if (rules.errands.done.includes(errandId)) return 'done';
+  if (rules.errands.active.includes(errandId)) return 'active';
+  if (rules.errands.declined.includes(errandId)) return 'declined';
+  return 'available';
+}
+
+export function acceptErrand(rules, errandId) {
+  const e = getErrand(errandId);
+  if (!e || rules.errands.done.includes(errandId)) return false;
+  rules.errands.declined = rules.errands.declined.filter(id => id !== errandId);
+  if (!rules.errands.active.includes(errandId)) rules.errands.active.push(errandId);
+  return true;
+}
+
+export function declineErrand(rules, errandId) {
+  const e = getErrand(errandId);
+  if (!e || rules.errands.done.includes(errandId)) return false;
+  rules.errands.active = rules.errands.active.filter(id => id !== errandId);
+  if (!rules.errands.declined.includes(errandId)) rules.errands.declined.push(errandId);
+  return true;
+}
+
+export function canCompleteErrand(rules, errand) {
+  if (!errand) return false;
+  const c = errand.check;
+  if (c.type === 'item') return countItem(rules, c.item) >= (c.qty || 1);
+  if (c.type === 'stat') return (rules.stats[c.key] || 0) >= c.min;
+  if (c.type === 'flag') return !!rules.flags[c.key];
+  if (c.type === 'finds') return rules.discoveredFinds.size >= c.min;
+  if (c.type === 'buildings') return (rules.settlement?.buildings?.length || 0) >= c.min;
+  if (c.type === 'errandsDone') return rules.errands.done.length >= c.min;
+  return false;
+}
+
+export function completeErrand(rules, errandId) {
+  const e = getErrand(errandId);
+  if (!e || rules.errands.done.includes(errandId)) return { ok: false };
+  if (!canCompleteErrand(rules, e)) return { ok: false, reason: 'Not ready yet.' };
+  if (e.check.type === 'item' && e.check.consume) {
+    spendCost(rules, { [e.check.item]: e.check.qty || 1 });
+  }
+  rules.errands.active = rules.errands.active.filter(id => id !== errandId);
+  rules.errands.declined = rules.errands.declined.filter(id => id !== errandId);
+  rules.errands.done.push(errandId);
+  if (e.reward?.item) addItem(rules, e.reward.item, e.reward.qty || 1);
+  const levelUp = e.reward?.xpTrade ? addXp(rules, e.reward.xpTrade, e.reward.xp || 35) : null;
+
+  // Name goes onto the Gate list once Alastair puts it forward OR after 5 Bunker Row favours
+  let justUnlockedGate = false;
+  if (!rules.gateUnlocked && (errandId === 'alastair-3' || rules.errands.done.length >= 5)) {
+    rules.gateUnlocked = true;
+    justUnlockedGate = true;
+  }
+  return { ok: true, errand: e, levelUp, justUnlockedGate };
+}
+
+export function activeErrandTitle(rules) {
+  if (rules.errands.active.length > 0) {
+    const e = getErrand(rules.errands.active[0]);
+    if (e) return e.title;
+  }
+  return null;
+}
+
+// Camp workers only reveal their real names if asked twice on different days (Section 8.4).
+export function interactWorker(rules, worker) {
+  const firstDay = rules.workerTalkDays[worker.id];
+  if (firstDay === undefined) {
+    rules.workerTalkDays[worker.id] = rules.dayNumber;
+    return { name: 'Worker', line: worker.firstDay, knowsName: false };
+  }
+  if (rules.dayNumber > firstDay) {
+    if (noticingLevel(rules) >= 2 && worker.noticingLine) {
+      return { name: worker.realName, line: worker.noticingLine, knowsName: true };
+    }
+    return { name: worker.realName, line: worker.secondDay, knowsName: true };
+  }
+  return { name: 'Worker', line: worker.firstDay, knowsName: false };
 }
 
 export function computeMood(worldTime, override = null) {

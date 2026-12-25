@@ -33,6 +33,15 @@ export function serializeSave(rules, player = null) {
       })),
       handsAccepted: !!rules.settlement?.handsAccepted,
     },
+    errands: {
+      active: [...(rules.errands?.active || [])],
+      done: [...(rules.errands?.done || [])],
+      declined: [...(rules.errands?.declined || [])],
+    },
+    flags: { ...(rules.flags || {}) },
+    stats: { ...(rules.stats || {}) },
+    workerTalkDays: { ...(rules.workerTalkDays || {}) },
+    gateUnlocked: !!rules.gateUnlocked,
     exploredHex,
     player: player ? {
       mode: player.mode,
@@ -114,6 +123,27 @@ export function applySaveData(raw, rules = createRulesState()) {
       rules.settlement.buildings = clean;
     }
   }
+  if (data.errands && typeof data.errands === 'object') {
+    for (const k of ['active', 'done', 'declined']) {
+      if (Array.isArray(data.errands[k])) {
+        rules.errands[k] = data.errands[k].filter(id => typeof id === 'string');
+      }
+    }
+  }
+  if (data.flags && typeof data.flags === 'object') {
+    rules.flags.visitedGate = !!data.flags.visitedGate;
+    rules.flags.visitedLowPass = !!data.flags.visitedLowPass;
+  }
+  if (data.stats && typeof data.stats === 'object') {
+    if (Number.isFinite(data.stats.peakSleighSpeed)) rules.stats.peakSleighSpeed = Math.max(0, data.stats.peakSleighSpeed);
+    if (Number.isFinite(data.stats.peakSkiSpeed)) rules.stats.peakSkiSpeed = Math.max(0, data.stats.peakSkiSpeed);
+  }
+  if (data.workerTalkDays && typeof data.workerTalkDays === 'object') {
+    for (const [k, v] of Object.entries(data.workerTalkDays)) {
+      if (Number.isFinite(Number(v))) rules.workerTalkDays[k] = Math.max(1, Math.floor(Number(v)));
+    }
+  }
+  rules.gateUnlocked = !!data.gateUnlocked;
   if (typeof data.exploredHex === 'string' && data.exploredHex.length === (MAP_COLS * MAP_ROWS) / 4) {
     for (let i = 0; i < data.exploredHex.length; i++) {
       const nib = parseInt(data.exploredHex[i], 16);

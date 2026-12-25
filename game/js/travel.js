@@ -707,8 +707,9 @@ function clampValleyBounds(st, stopAutoAtGate) {
   if (st.x < VALLEY.xMin + 24) { st.x = VALLEY.xMin + 24; st.vx = Math.abs(st.vx) * 0.4; }
   if (st.x > VALLEY.xMax - 24) { st.x = VALLEY.xMax - 24; st.vx = -Math.abs(st.vx) * 0.4; }
   if (st.z < VALLEY.zMin + 20) { st.z = VALLEY.zMin + 20; st.vz = Math.abs(st.vz) * 0.4; }
-  if (st.z > VALLEY.gateZ + 2) {
-    st.z = VALLEY.gateZ + 2;
+  const maxZ = (st.gateOpen && Math.abs(st.x) < 10) ? VALLEY.gateZ + 44 : VALLEY.gateZ + 2;
+  if (st.z > maxZ) {
+    st.z = maxZ;
     st.vz = Math.min(0, st.vz);
     st.vx *= 0.82;
     if (stopAutoAtGate) st.autoCruise = false;

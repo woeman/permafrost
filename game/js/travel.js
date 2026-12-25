@@ -3,6 +3,7 @@
 
 import { clamp, mix, hash } from '../../art-direction/js/kit.js';
 import { h, normalAt, runX, VALLEY, CLOUD_DECK } from './land.js';
+import { windAt, cloudSurfaceAt } from './wind.js';
 import { DOG_ROSTER, PROPOSALS } from './open.js';
 
 export const DT = 1 / 60;
@@ -50,14 +51,15 @@ export const FOOT_CFG = {
   airGravity: 15.0,
 };
 
-// Reindeer sleigh flying (Milestone 6): 18 to 55 m/s, easy to hold level, 25-40 s climb through storm,
-// cannot crash or strand the player.
+// Reindeer sleigh flying (Milestone 6 + Part 7): 18 to 55 m/s normally, up to 75 m/s in Wind Rivers,
+// easy to hold level, 16-24 s climb from the break to clear sky above the clouds, cannot crash or strand.
 export const FLY_CFG = {
   minSpeed: 18.0,
   cruiseSpeed: 32.0,
   maxSpeed: 55.0,
-  climbSpeed: 7.4,    // ~30-37 s climb from valley snow to cloud top (292 m) — squarely in 25-40 s!
-  diveSpeed: 14.0,
+  riverMaxSpeed: 75.0,
+  climbSpeed: 12.8,   // ~18-21 s climb from valley/break to cloud top (292 m) — squarely in 16-24 s!
+  diveSpeed: 15.0,
   turnRate: 1.05,
   floorCushion: 10.0, // Soft cushion above snow so flying can never crash
   maxAlt: 430.0,
@@ -373,27 +375,73 @@ export function landFromFlight(st) {
   return 'valley';
 }
 
-// Reindeer flight physics (18..55 m/s, self-levelling, storm climb -> sunlit silence above clouds).
+// Reindeer flight physics (18..55 m/s, up to 75 m/s in Wind Rivers, cloud-top Space bounce,
+// 16-24 s climb through cloud rags & storm to clear sky, self-levelling, never crashes or strands).
 export function stepFlying(st, input, dt = DT) {
   st.t += dt;
   const steerIn = clamp(input.steer || 0, -1, 1);
   const pitchIn = clamp(input.throttle || 0, -1, 1); // W = climb, S = dive, release = hold level!
   const burstIn = !!input.burst;
-  const brakeIn = !!input.brake;
+  const jumpIn = !!input.jump;
+
+  // Query unified wind field (Part 7) and monumental cloud tops!
+  const w = windAt(st.x, st.y, st.z, st.t);
+  const cs = cloudSurfaceAt(st.x, st.y, st.z);
+  st.cloudSkim = cs.skimming ? 1 : 0;
+  st.inCloud = cs.insideCloud ? 1 : 0;
+  st.cloudTopY = cs.cloudTopY;
+
+  // Space while skimming cloud tops bounces the team in a long, slow buoyant leap; otherwise Space brakes!
+  if ((st.cloudBounceCd || 0) > 0) st.cloudBounceCd = Math.max(0, st.cloudBounceCd - dt);
+  if ((st.cloudBounceT || 0) > 0) st.cloudBounceT = Math.max(0, st.cloudBounceT - dt);
+  const wantBounce = jumpIn && cs.skimming && (st.cloudBounceCd || 0) <= 0;
+  const brakeIn = !!input.brake && !cs.skimming;
+  if (wantBounce) {
+    st.cloudBounceT = 2.4;
+    st.cloudBounceCd = 1.6;
+    st.vy = 16.5;
+  }
 
   st.steerVisual += (steerIn - st.steerVisual) * (1 - Math.exp(-6 * dt));
   st.yaw = wrapAngle(st.yaw + steerIn * FLY_CFG.turnRate * dt);
 
-  // Target airspeed: 18 (brake) .. 32 (cruise) .. 55 (burst)
-  const targetSpeed = brakeIn ? FLY_CFG.minSpeed : (burstIn ? FLY_CFG.maxSpeed : FLY_CFG.cruiseSpeed);
-  st.speed += (targetSpeed - st.speed) * (1 - Math.exp(-2.2 * dt));
-  st.speed = clamp(st.speed, FLY_CFG.minSpeed, FLY_CFG.maxSpeed);
+  // Wind River riding: steer into a river and it takes you up to 75 m/s; steer hard away or brake to leave whenever you like!
+  const river = w.river;
+  const ridingRiver = !!(river && !brakeIn && Math.abs(steerIn) < 0.72);
+  st.inRiver = ridingRiver ? river.id : null;
+  const targetRiverBlend = ridingRiver ? clamp(river.strength, 0.25, 1) : 0;
+  st.riverBlend = (st.riverBlend || 0) + (targetRiverBlend - (st.riverBlend || 0)) * (1 - Math.exp(-3.5 * dt));
 
-  // Easy to hold level: W climbs smoothly (~9.2 m/s), S dives smoothly, releasing W/S glides dead level!
-  let targetVy = 0;
-  if (pitchIn > 0.05) targetVy = pitchIn * FLY_CFG.climbSpeed * (burstIn ? 1.12 : 1.0);
-  else if (pitchIn < -0.05) targetVy = pitchIn * FLY_CFG.diveSpeed;
-  st.vy += (targetVy - st.vy) * (1 - Math.exp(-4.5 * dt));
+  if (ridingRiver) {
+    // Gently pull heading along the river current (player still owns A/D to leave cleanly anytime!)
+    const riverYaw = Math.atan2(river.tx, river.tz);
+    const yawDiff = wrapAngle(riverYaw - st.yaw);
+    if (Math.abs(steerIn) < 0.25) {
+      st.yaw = wrapAngle(st.yaw + yawDiff * (1.8 * river.strength) * dt);
+    }
+  }
+
+  // Target airspeed: 18 (brake) .. 32 (cruise) .. 55 (burst) .. up to 75 m/s inside a Wind River!
+  let targetSpeed = brakeIn ? FLY_CFG.minSpeed : (burstIn ? FLY_CFG.maxSpeed : FLY_CFG.cruiseSpeed);
+  if (ridingRiver) {
+    targetSpeed = Math.max(targetSpeed, mix(46, Math.min(FLY_CFG.riverMaxSpeed, river.targetSpeed), river.strength));
+  }
+  const maxAllowed = ridingRiver || (st.riverBlend || 0) > 0.05 ? FLY_CFG.riverMaxSpeed : FLY_CFG.maxSpeed;
+  st.speed += (targetSpeed - st.speed) * (1 - Math.exp(-(ridingRiver ? 2.6 : 2.2) * dt));
+  st.speed = clamp(st.speed, FLY_CFG.minSpeed, maxAllowed);
+
+  // Easy to hold level: W climbs smoothly (~12.8 m/s), S dives, Space on cloud top does a long slow leap!
+  if (st.cloudBounceT > 0) {
+    // Long slow buoyant cloud-bounce arc (~2.4 s!)
+    st.vy -= 6.8 * dt;
+    if (pitchIn > 0.1) st.vy += pitchIn * 5.0 * dt;
+  } else {
+    let targetVy = 0;
+    if (pitchIn > 0.05) targetVy = pitchIn * FLY_CFG.climbSpeed * (burstIn ? 1.1 : 1.0);
+    else if (pitchIn < -0.05) targetVy = pitchIn * FLY_CFG.diveSpeed;
+    else if (ridingRiver) targetVy = river.ty * st.speed * 0.45;
+    st.vy += (targetVy - st.vy) * (1 - Math.exp(-4.5 * dt));
+  }
 
   const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
   st.vx = fx * st.speed;
@@ -434,7 +482,7 @@ export function stepFlying(st, input, dt = DT) {
     if (st.y >= CLOUD_DECK.topY) st.brokeCloudsAt = +st.flightClimbTime.toFixed(2);
   }
 
-  const targetPitch = clamp(-st.vy * 0.025, -0.32, 0.32);
+  const targetPitch = clamp(-st.vy * 0.022, -0.34, 0.34);
   const targetRoll = clamp(-steerIn * 0.34, -0.38, 0.38);
   st.pitch += (targetPitch - st.pitch) * (1 - Math.exp(-5 * dt));
   st.roll += (targetRoll - st.roll) * (1 - Math.exp(-5 * dt));

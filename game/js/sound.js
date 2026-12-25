@@ -135,10 +135,21 @@ function ensureAmbient() {
   choirGain.connect(master);
   machOsc.start();
 
+  // 4) Part 7 Wind River rising musical note (one pure sustained singing tone rising with river speed!)
+  const riverOsc = c.createOscillator();
+  riverOsc.type = 'sine';
+  riverOsc.frequency.value = 293.66; // D4 rising cleanly toward A4/D5 in a Wind River!
+  const riverGain = c.createGain();
+  riverGain.gain.value = 0.0001;
+  riverOsc.connect(riverGain);
+  riverGain.connect(master);
+  riverOsc.start();
+
   ambient = {
     runFilter, runGain,
     windFilter, windGain,
     choirGain, choirFormant, choirOscs, machGain, machFilter, pistonDepth,
+    riverOsc, riverGain,
     pantTick: 0,
   };
   return ambient;
@@ -173,6 +184,7 @@ export function updateSoundscape({
   nearSkyCity = 0,    // 0..1 proximity to Sky City / Santa's Hall
   machineryReveal = 0,// 0..1 reveal factor (camp, back of statue, past closed hall door)
   launch = null,      // Part 5 & 8: Hold-F launch build-up state machine
+  inRiver = 0,        // Part 7: 0..1 Wind River intensity -> one rising musical note!
   dt = 1 / 60,
 }) {
   if (muted || !ctx || ctx.state !== 'running') return;
@@ -220,6 +232,12 @@ export function updateSoundscape({
   amb.machGain.gain.setTargetAtTime(dronePresence * rev * 0.16, now, 0.3);
   amb.machFilter.frequency.setTargetAtTime(mix(140, 380, rev), now, 0.3);
   amb.pistonDepth.gain.setTargetAtTime(rev * 0.42, now, 0.3);
+
+  // 4) Part 7 Wind River: one clean rising musical note while riding a river (up to 75 m/s)
+  const rAmt = (!inside && mode === 'flying') ? clamp(inRiver, 0, 1) : 0;
+  const riverSpdFrac = clamp((speed - 35) / 40, 0, 1);
+  amb.riverGain.gain.setTargetAtTime(rAmt > 0.02 ? 0.065 * rAmt : 0.0001, now, 0.18);
+  amb.riverOsc.frequency.setTargetAtTime(mix(293.66, 440.0, riverSpdFrac), now, 0.22);
 
   // 4) Subtle husky panting rhythm while pulling the sleigh at speed
   if (!inside && mode === 'sleigh' && speed > 8 && grounded) {

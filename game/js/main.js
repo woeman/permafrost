@@ -893,7 +893,8 @@ requestAnimationFrame(tick);
             switchMood('storm');
           } else if (zone === 'clouds') {
             rules.currentMood = 'day';
-            switchMood('day');
+            // Part 7: hard crisp cut from the dark of the storm into silence, sunlight, and gold!
+            switchMood('day', true);
             playCityBell(0.9);
           } else if (zone === 'ground' && rules.currentMood === 'storm' && !rules.weatherOverride) {
             rules.currentMood = 'day';
@@ -973,6 +974,7 @@ requestAnimationFrame(tick);
     nearSkyCity,
     machineryReveal,
     launch,
+    inRiver: player.riverBlend || 0,
     dt,
   });
 
@@ -1103,6 +1105,8 @@ window.pf = {
       launchBeat: launch.beat,
       launchCharge: +launch.charge.toFixed(3),
       wake: +launch.wake.toFixed(3),
+      inRiver: player.inRiver || null,
+      cloudSkim: !!player.cloudSkim,
     };
   },
   setLaunchBeat(tEff, freeze = false) {

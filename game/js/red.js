@@ -1,0 +1,8 @@
+// Every use of the colour keys 'red' or 'redD' in game/js/, and why it belongs to Santa.
+// Red is never used for danger, health, errors, buttons, quest markers, or UI chrome.
+
+export const RED = {
+  'player scarf (neck)': 'his red from the first minute',
+  'trailing scarf': 'his red from the first minute',
+  'husky collars': 'the borrowed team wears his collars',
+};

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Permafrost</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f1e7d0'/%3E%3Cpath d='M16 4c-5 0-8 4-8 10l-3 9h22l-3-9c0-6-3-10-8-10zm0 8a2.5 2.5 0 0 1 1.4 4.6L18.2 21h-4.4l.8-4.4A2.5 2.5 0 0 1 16 12z' fill='%23131112'/%3E%3C/svg%3E">
+<style>
+@font-face {
+  font-family: "IM Fell English";
+  src: url("./fonts/IMFellEnglish-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IM Fell English";
+  src: url("./fonts/IMFellEnglish-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("./fonts/InstrumentSans.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --paper: #f1e7d0;
+  --ink: #131112;
+  --deep: #334a54;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 1.35;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  touch-action: none;
+}
+
+/* Torn strips of cream paper pasted at the edges — no glass, glows, gradients, or rounded app cards */
+.strip {
+  position: fixed;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  padding: 7px 14px;
+  pointer-events: none;
+  transition: opacity 0.55s ease;
+  clip-path: polygon(
+    0% 4%, 4% 0%, 14% 2%, 27% 0%, 42% 3%, 58% 0%, 73% 2%, 88% 0%, 97% 3%, 100% 1%,
+    99% 22%, 100% 54%, 99% 84%, 100% 97%,
+    92% 100%, 78% 97%, 62% 100%, 46% 98%, 29% 100%, 14% 97%, 2% 100%, 0% 96%,
+    1% 70%, 0% 36%
+  );
+}
+.strip.faded { opacity: 0; }
+
+#strip-errand {
+  top: 14px;
+  left: 16px;
+  font-family: "IM Fell English", Georgia, serif;
+  font-size: 20px;
+  letter-spacing: 0.01em;
+  max-width: calc(100vw - 140px);
+}
+
+#strip-time {
+  top: 14px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 5px 12px 5px 8px;
+}
+#strip-time svg {
+  width: 32px;
+  height: 32px;
+  display: block;
+  flex: none;
+}
+
+#strip-action {
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+#strip-speech {
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  padding: 12px 18px;
+  pointer-events: auto;
+}
+#speech-name {
+  font-family: "IM Fell English", Georgia, serif;
+  font-size: 21px;
+  margin: 0 0 3px 0;
+}
+#speech-text {
+  margin: 0;
+  font-size: 17px;
+  color: var(--ink);
+}
+#speech-hint {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--deep);
+}
+
+/* Keyboard-driven pause menu with thick ink bracket selection */
+#strip-menu {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(340px, calc(100vw - 32px));
+  padding: 18px 20px;
+  pointer-events: auto;
+  z-index: 20;
+}
+#strip-menu h2 {
+  font-family: "IM Fell English", Georgia, serif;
+  font-size: 28px;
+  font-weight: 400;
+  margin: 0 0 10px 0;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 6px;
+}
+#menu-list {
+  display: grid;
+  gap: 6px;
+}
+.menu-item {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-left: 5px solid transparent;
+  padding: 9px 10px;
+  text-align: left;
+  font: 500 17px/1.25 "Instrument Sans", system-ui, sans-serif;
+  color: var(--ink);
+  cursor: pointer;
+  min-height: 44px;
+}
+.menu-item.selected,
+.menu-item:focus-visible {
+  border-left-color: var(--ink);
+  font-weight: 700;
+  outline: none;
+  padding-left: 14px;
+}
+.menu-keys {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ink);
+  font-size: 14px;
+  color: var(--deep);
+}
+
+/* Touch controls: shown only on coarse pointers (phones/tablets) */
+#touch-ui {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  z-index: 10;
+}
+@media (pointer: coarse) {
+  #touch-ui { display: block; }
+}
+#touch-pad {
+  position: fixed;
+  left: 18px;
+  bottom: 22px;
+  width: 112px;
+  height: 112px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  opacity: 0.88;
+  border-radius: 50%;
+  pointer-events: auto;
+  touch-action: none;
+}
+#touch-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  border: 2px solid var(--ink);
+  background: var(--ink);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+#touch-buttons {
+  position: fixed;
+  right: 18px;
+  bottom: 26px;
+  display: grid;
+  gap: 10px;
+  pointer-events: auto;
+}
+.touch-btn {
+  min-width: 84px;
+  min-height: 46px;
+  padding: 8px 16px;
+  border: 2px solid var(--ink);
+  border-radius: 24px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 15px/1.1 "Instrument Sans", system-ui, sans-serif;
+  touch-action: none;
+}
+
+@media (max-width: 520px) {
+  #strip-errand { top: 10px; left: 10px; font-size: 18px; padding: 6px 11px; }
+  #strip-time { top: 10px; right: 10px; padding: 4px 10px 4px 6px; }
+}
+</style>
+</head>
+<body>
+<canvas id="game-canvas" aria-label="Permafrost three-block print view"></canvas>
+
+<div id="strip-errand" class="strip">Down the Long Run</div>
+<div id="strip-time" class="strip" aria-label="Day">
+  <svg viewBox="0 0 32 32" aria-hidden="true">
+    <circle cx="16" cy="16" r="6.5" fill="#131112"/>
+    <path d="M16 2v5M16 25v5M2 16h5M25 16h5M6.1 6.1l3.6 3.6M22.3 22.3l3.6 3.6M25.9 6.1l-3.6 3.6M9.7 22.3l-3.6 3.6" stroke="#131112" stroke-width="2.4" stroke-linecap="square"/>
+  </svg>
+  <span>Day</span>
+</div>
+<div id="strip-action" class="strip" hidden></div>
+
+<div id="strip-speech" class="strip" hidden role="status" aria-live="polite">
+  <div id="speech-name"></div>
+  <p id="speech-text"></p>
+  <div id="speech-hint">E to continue</div>
+</div>
+
+<div id="strip-menu" class="strip" hidden role="dialog" aria-label="Paused">
+  <h2>Permafrost</h2>
+  <div id="menu-list">
+    <button class="menu-item selected" data-action="resume">Keep going</button>
+    <button class="menu-item" data-action="restart">Run from the Low Pass (R)</button>
+    <button class="menu-item" data-action="auto">Watch me play (P)</button>
+    <button class="menu-item" data-action="lines">Print lines: Full print</button>
+  </div>
+  <div class="menu-keys">W A S D steer · Shift burst · Space brake · I J K L camera · U O zoom · E pat</div>
+</div>
+
+<div id="touch-ui">
+  <div id="touch-pad" aria-label="Steer"><div id="touch-knob"></div></div>
+  <div id="touch-buttons">
+    <button id="touch-burst" class="touch-btn" type="button">Burst</button>
+    <button id="touch-act" class="touch-btn" type="button">Pat</button>
+  </div>
+</div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

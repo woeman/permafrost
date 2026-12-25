@@ -172,6 +172,7 @@ export function updateSoundscape({
   nearCamp = 0,       // 0..1 proximity to the camp chimneys
   nearSkyCity = 0,    // 0..1 proximity to Sky City / Santa's Hall
   machineryReveal = 0,// 0..1 reveal factor (camp, back of statue, past closed hall door)
+  launch = null,      // Part 5 & 8: Hold-F launch build-up state machine
   dt = 1 / 60,
 }) {
   if (muted || !ctx || ctx.state !== 'running') return;
@@ -179,28 +180,42 @@ export function updateSoundscape({
   if (!amb) return;
   const now = ctx.currentTime;
 
+  const launchActive = !!(launch && (launch.phase === 'charging' || launch.phase === 'committed'));
+  const silenceCut = launchActive && launch.silenceAmt > 0.35;
+  if (silenceCut) {
+    // Beat 4 (3.6..4.0 s): TRUE SILENCE — every continuous layer cuts cleanly to 0!
+    amb.runGain.gain.setTargetAtTime(0.0001, now, 0.025);
+    amb.windGain.gain.setTargetAtTime(0.0001, now, 0.025);
+    amb.choirGain.gain.setTargetAtTime(0.0001, now, 0.025);
+    amb.machGain.gain.setTargetAtTime(0.0001, now, 0.025);
+    return;
+  }
+
   // 1) Runners / skis on snow
   const onSnow = !inside && grounded && (mode === 'sleigh' || mode === 'skis') && speed > 1.2;
   const slideAmt = onSnow ? clamp(speed / 30, 0, 1) : 0;
   const driftAmt = onSnow ? clamp(Math.abs(lateralSpeed) / 7, 0, 1) : 0;
-  const runVol = onSnow ? (0.015 + slideAmt * 0.085 + driftAmt * 0.075) * (mode === 'skis' ? 0.65 : 1.0) : 0.0001;
+  const gatherScale = launchActive ? mix(1.0, 0.55, launch.gatherAmt) : 1.0;
+  const runVol = onSnow ? (0.015 + slideAmt * 0.085 + driftAmt * 0.075) * (mode === 'skis' ? 0.65 : 1.0) * gatherScale : 0.0001;
   amb.runGain.gain.setTargetAtTime(runVol, now, 0.08);
   amb.runFilter.frequency.setTargetAtTime(750 + slideAmt * 1150 + driftAmt * 650, now, 0.08);
 
-  // 2) Wind: rushes with speed & howls in Storm, drops to total silence above the clouds or indoors!
+  // 2) Wind: drains during Gathering, roars during Launch Wind/Frost, hushed above clouds or indoors!
   const stormAmt = (!inside && !aboveClouds && mood === 'storm') ? 1.0 : 0.0;
   const windSpd = (!inside && !aboveClouds) ? clamp((speed - 4) / 34, 0, 1) : 0;
-  const windVol = (inside || aboveClouds) ? 0.0001 : Math.max(0.004, windSpd * 0.07 + stormAmt * 0.14);
-  amb.windGain.gain.setTargetAtTime(windVol, now, 0.16);
-  amb.windFilter.frequency.setTargetAtTime(210 + windSpd * 340 + stormAmt * 260, now, 0.18);
+  let windVol = (inside || aboveClouds) ? 0.0001 : Math.max(0.004, windSpd * 0.07 + stormAmt * 0.14);
+  if (launchActive) {
+    const drain = 1 - launch.gatherAmt * (1 - launch.windAmt);
+    windVol = Math.max(0.0004, windVol * drain + launch.windAmt * 0.14);
+  }
+  amb.windGain.gain.setTargetAtTime(windVol, now, 0.12);
+  amb.windFilter.frequency.setTargetAtTime(210 + windSpd * 340 + stormAmt * 260 + (launchActive ? launch.windAmt * 380 : 0), now, 0.14);
 
-  // 3) Low choir that turns out to be the machinery:
-  // Audible softly around the Sky City, Santa's Hall, or near the Camp ridge;
-  // when machineryReveal rises (near camp chimneys, behind Colossus, past closed hall door),
-  // the warm cathedral chord pulses mechanically and brings up the 55 Hz steam-piston undertone!
-  const dronePresence = clamp(Math.max(nearSkyCity * 0.75, inSantaHall ? 0.62 : 0, nearCamp * 0.9), 0, 1);
+  // 3) Low choir that turns out to be the machinery (also rises softly during Launch Frost/Change!):
+  const launchChoir = launchActive ? clamp(launch.frostAmt * 0.85 + launch.changeAmt * 0.95, 0, 1) : 0;
+  const dronePresence = clamp(Math.max(nearSkyCity * 0.75, inSantaHall ? 0.62 : 0, nearCamp * 0.9, launchChoir * 0.8), 0, 1);
   const rev = clamp(machineryReveal, 0, 1);
-  amb.choirGain.gain.setTargetAtTime(dronePresence > 0.02 ? 0.055 * dronePresence : 0.0001, now, 0.35);
+  amb.choirGain.gain.setTargetAtTime(dronePresence > 0.02 ? 0.055 * dronePresence : 0.0001, now, 0.25);
   amb.choirFormant.frequency.setTargetAtTime(mix(440, 290, rev), now, 0.35);
   amb.machGain.gain.setTargetAtTime(dronePresence * rev * 0.16, now, 0.3);
   amb.machFilter.frequency.setTargetAtTime(mix(140, 380, rev), now, 0.3);

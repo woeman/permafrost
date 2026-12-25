@@ -35,11 +35,50 @@ export function createLaunchState() {
     breakAmt: 0,          // 4.7..5.5 s frost shatters, bell rings, 40-deg tear upwards!
     breakFlash: 0,        // Single clean brightness jump right at 4.7 s (0 in reduced motion)
     shardsAmt: 0,         // Outward flying paper shards (0 in reduced motion)
+    frostMelt: 0,         // In reduced motion: frost melts gently back out on Break instead of shattering
+    ribbonTime: 0,        // Wind ribbon animation clock — freezes completely during Silence (3.6..4.0 s)!
+    breakOrigin: null,    // World { x, y, z, yaw } captured right at 4.7 s for the ground blast ring & camera lag
     wake: 0,              // 0..1 colour wake-up (stays 1 in sky, fades over 3 s after valley landing)
     summonProgress: 0,    // 0..1 dogs racing up beside you when holding F on foot/skis
     bellRang: false,
     launchedJustNow: false,
     swappedJustNow: false,
+  };
+}
+
+// Compute additive camera offsets strictly from the launch state (never overrides player's I J K L view!).
+export function computeLaunchCamera(ls, reducedMotion = false) {
+  if (!ls || (ls.phase === 'idle' && ls.charge <= 0.001)) return null;
+  const g = ls.gatherAmt || 0;
+  const w = ls.windAmt || 0;
+  const ch = ls.changeAmt || 0;
+  const br = ls.breakAmt || 0;
+  // In reduced motion: NO camera drop, NO lag shock, gentle framing only.
+  if (reducedMotion) {
+    return {
+      distAdd: -0.4 * g + 2.2 * ch,
+      heightAdd: 0,
+      fovAdd: 4 * w + 4 * ch,
+      pitchAdd: 0,
+      yawAdd: 0.22 * ch * (1 - br),
+      lagBlend: 0,
+      breakOrigin: null,
+    };
+  }
+  // Beat 1: tight breath; Beat 2: sinks low just above snow & widens; Beat 3-4: clears slightly higher so antler shadows shine;
+  // Beat 5: heroic 3/4 diagonal angle showcasing Ring of Wind + front reindeer + mid Slate/Ink passes + rear sleigh!
+  // Beat 6: camera left behind for ~0.5 s while team tears up at 40 deg, then chases smoothly!
+  const lowHold = w * (1 - ch * 0.85) * (1 - (ls.antlerShadowAmt || 0) * 0.45);
+  const shadowLift = (ls.antlerShadowAmt || 0) * (1 - ch);
+  const lagBlend = br > 0.001 ? (1 - smooth(0.45, 0.96, br)) : 0;
+  return {
+    distAdd: -0.65 * g - 1.15 * lowHold + 1.1 * shadowLift + 4.2 * ch * (1 - br * 0.75),
+    heightAdd: -0.22 * g - 0.92 * lowHold + 0.95 * shadowLift + 1.35 * ch * (1 - br),
+    fovAdd: -2.0 * g + 15.0 * lowHold + 8.0 * shadowLift + 8.0 * ch + 6.0 * br,
+    pitchAdd: -0.09 * lowHold + 0.14 * shadowLift + 0.06 * ch - 0.08 * br,
+    yawAdd: -0.10 * shadowLift + 0.44 * ch * (1 - br * 0.85),
+    lagBlend,
+    breakOrigin: ls.breakOrigin,
   };
 }
 
@@ -106,15 +145,22 @@ function applyBeatMetrics(ls, tEff, inSky, dt) {
   else ls.beat = 'break';
 
   ls.gatherAmt       = smooth(0.25, 1.15, ls.tEff) * (1 - smooth(4.5, 4.9, ls.tEff));
-  ls.upSnowAmt       = smooth(0.55, 1.35, ls.tEff) * (1 - smooth(4.65, 5.0, ls.tEff));
-  ls.windAmt         = smooth(1.20, 2.55, ls.tEff) * (1 - smooth(4.95, 5.45, ls.tEff));
-  ls.frostAmt        = smooth(2.60, 3.85, ls.tEff) * (1 - smooth(4.70, 4.82, ls.tEff));
-  ls.antlerShadowAmt = smooth(2.60, 3.15, ls.tEff) * (1 - smooth(4.05, 4.35, ls.tEff));
-  ls.silenceAmt      = smooth(3.58, 3.72, ls.tEff) * (1 - smooth(3.98, 4.08, ls.tEff));
+  ls.upSnowAmt       = smooth(0.40, 1.20, ls.tEff) * (1 - smooth(1.7, 2.2, ls.tEff));
+  ls.windAmt         = smooth(1.20, 2.45, ls.tEff) * (1 - smooth(5.15, 5.50, ls.tEff));
+  // Frost grows 2.6..3.6 s to frame the antler shadows, closes tightest during Silence (3.6..4.0 s),
+  // opens slightly to outer corners during Change (4.0..4.7 s) so the Ring of Wind & printer passes are crystal clear,
+  // then shatters right at 4.7 s! (In reduced motion, frostMelt eases smoothly to 0 over 4.7..5.42 s.)
+  const frostBase = smooth(2.60, 3.55, ls.tEff) * 0.72 + smooth(3.55, 3.85, ls.tEff) * 0.28 - smooth(4.02, 4.24, ls.tEff) * 0.44;
+  ls.frostAmt        = clamp(frostBase, 0, 1) * (1 - smooth(4.70, 4.74, ls.tEff));
+  ls.frostMelt       = clamp(frostBase, 0, 1) * (1 - smooth(4.70, 5.42, ls.tEff));
+  ls.antlerShadowAmt = smooth(2.60, 3.12, ls.tEff) * (1 - smooth(4.02, 4.30, ls.tEff));
+  ls.silenceAmt      = smooth(3.58, 3.68, ls.tEff) * (1 - smooth(3.98, 4.06, ls.tEff));
   ls.changeAmt       = smooth(4.00, 4.70, ls.tEff);
   ls.breakAmt        = smooth(4.70, 5.50, ls.tEff);
-  ls.breakFlash      = ls.tEff >= 4.70 && ls.tEff <= 5.10 ? Math.sin(clamp((ls.tEff - 4.70) / 0.40, 0, 1) * Math.PI) : 0;
-  ls.shardsAmt       = smooth(4.70, 4.78, ls.tEff) * (1 - smooth(5.15, 5.50, ls.tEff));
+  ls.breakFlash      = ls.tEff >= 4.70 && ls.tEff <= 5.05 ? Math.sin(clamp((ls.tEff - 4.70) / 0.35, 0, 1) * Math.PI) : 0;
+  ls.shardsAmt       = smooth(4.70, 4.75, ls.tEff) * (1 - smooth(5.28, 5.50, ls.tEff));
+  // Freeze wind ribbon phase completely during Silence (3.6..4.0 s)!
+  if (ls.silenceAmt < 0.35) ls.ribbonTime += dt;
 
   // Wake uniform (Part 6): rises 1.2 -> 4.7 s, stays 1.0 in the sky, fades back to 0 over 3.0 s after landing!
   if (inSky) {
@@ -307,7 +353,9 @@ export function stepLaunch(ls, st, {
   if (tEff >= 4.70 && !ls.bellRang) {
     ls.bellRang = true;
     bellNow = true;
+    ls.breakOrigin = { x: st.x, y: h(st.x, st.z), z: st.z, yaw: st.yaw };
   }
+  if (tEff < 4.70) ls.breakOrigin = null;
 
   // Drive the sleigh cleanly onto the clearest snow ahead (cannot hit anything!) & ramp to 48 m/s!
   const clearYaw = computeClearHeading(st, trees, obstacles, steerIn);

@@ -8,7 +8,7 @@ import {
   startFlying, landFromFlight, restorePlayerFromSave, DT,
 } from './travel.js';
 import { createCameraState, updateCamera } from './camera.js';
-import { createLaunchState, stepLaunch, resetLaunch } from './launch.js';
+import { createLaunchState, stepLaunch, resetLaunch, computeLaunchCamera } from './launch.js';
 import { createAutoState, startAutoTour, buildPlaceRoute, stepAuto } from './auto.js';
 import { createWorld } from './world.js';
 import { createStrips } from './strips.js';
@@ -714,6 +714,7 @@ let lastFlightZone = 'ground';
 let lastBarkTimer = 0;
 let lastLandingBurst = 0;
 let timeScale = 1;
+let launchFreeze = false;
 
 function readPlayerInput() {
   const throttle = (held.has('w') || held.has('arrowup') ? 1 : 0)
@@ -771,7 +772,7 @@ requestAnimationFrame(tick);
 
   const dt = Math.min(0.05, gap / 1000);
   const simDt = Math.min(0.25, dt * timeScale);
-  const paused = strips.isMenuOpen() || strips.isSettingsOpen() || strips.isMapOpen() || strips.isPackOpen();
+  const paused = launchFreeze || strips.isMenuOpen() || strips.isSettingsOpen() || strips.isMapOpen() || strips.isPackOpen();
 
   if (!paused) {
     acc += simDt;
@@ -971,6 +972,7 @@ requestAnimationFrame(tick);
     nearCamp,
     nearSkyCity,
     machineryReveal,
+    launch,
     dt,
   });
 
@@ -993,8 +995,9 @@ requestAnimationFrame(tick);
     mapOpen: strips.isMapOpen(),
     obstacles: worldObstacles,
     trees: world.trees,
+    launchCam: computeLaunchCamera(launch, rules.reducedMotion),
   });
-  world.sync(player, player.t, rules.reducedMotion, rules, dt);
+  world.sync(player, player.t, rules.reducedMotion, rules, dt, launch);
   strips.update(player, auto, rules, dt, {
     printModeLabel: currentPrintMode(rules).label,
     mapView: { panX: camState.mapPanX, panY: camState.mapPanY, zoom: camState.mapZoom },
@@ -1102,15 +1105,41 @@ window.pf = {
       wake: +launch.wake.toFixed(3),
     };
   },
-  setLaunchBeat(tEff) {
-    // Diagnostic helper for inspecting & screenshotting each launch beat cleanly
+  setLaunchBeat(tEff, freeze = false) {
+    // Diagnostic helper for inspecting & screenshotting each launch beat at its exact millisecond
+    if (tEff === null) { launchFreeze = false; held.delete('f'); resetLaunch(launch); return null; }
+    launchFreeze = !!freeze;
     if (player.mode !== 'sleigh') mountSleigh(player);
+    held.add('f');
     launch.phase = tEff >= 4.0 ? 'committed' : 'charging';
     launch.duration = 5.5;
     launch.elapsed = clamp(tEff, 0, 5.45);
     launch.fHeld = true;
+    launch.ribbonTime = tEff < 3.6 ? tEff : (tEff < 4.0 ? 3.6 : tEff - 0.4);
+    if (tEff >= 4.70) {
+      launch.bellRang = true;
+      if (!launch.breakOrigin) {
+        launch.breakOrigin = { x: player.x, y: h(player.x, player.z), z: player.z, yaw: player.yaw };
+      }
+      const airDt = clamp(tEff - 4.70, 0.05, 0.78);
+      const angle40 = 40 * (Math.PI / 180);
+      const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+      player.grounded = false;
+      player.speed = 48;
+      player.pitch = -angle40 * 0.65;
+      player.x = launch.breakOrigin.x + fx * 48 * Math.cos(angle40) * airDt;
+      player.z = launch.breakOrigin.z + fz * 48 * Math.cos(angle40) * airDt;
+      player.y = launch.breakOrigin.y + 48 * Math.sin(angle40) * airDt;
+    } else {
+      launch.bellRang = false;
+      launch.breakOrigin = null;
+      player.grounded = true;
+      player.y = h(player.x, player.z);
+      player.speed = tEff < 1.2 ? 16 : 46;
+    }
     stepLaunch(launch, player, { fDown: true, allowed: true, trees: world.trees, obstacles: worldObstacles, dt: 0.0001 });
-    return { beat: launch.beat, charge: launch.charge, wake: launch.wake };
+    camState.initialized = false;
+    return { beat: launch.beat, charge: launch.charge, wake: launch.wake, frost: launch.frostAmt };
   },
   setTimeScale(s) {
     timeScale = clamp(Number(s) || 1, 1, 8);

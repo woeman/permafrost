@@ -428,6 +428,18 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
   let pz = lookZ + Math.cos(camState.curYaw) * cp * camState.curDist;
   let py = player.y + lookYOff + Math.sin(camState.curPitch) * camState.curDist + camState.curHeight * 0.42;
 
+  // Beat 6 (THE BREAK): leave the camera behind near breakOrigin for ~0.5 s as the team tears up at 40 deg, then chase!
+  if (lc?.lagBlend > 0.001 && lc.breakOrigin) {
+    const bo = lc.breakOrigin;
+    const lagDist = Math.max(8.5, camState.curDist + 2.4);
+    const lpx = bo.x + Math.sin(camState.curYaw) * cp * lagDist;
+    const lpz = bo.z + Math.cos(camState.curYaw) * cp * lagDist;
+    const lpy = bo.y + 1.85 + Math.max(0, Math.sin(camState.curPitch)) * lagDist * 0.45;
+    px = mix(px, lpx, lc.lagBlend);
+    py = mix(py, lpy, lc.lagBlend);
+    pz = mix(pz, lpz, lc.lagBlend);
+  }
+
   [px, py, pz] = clampCameraClear(px, py, pz, lookX, lookZ, opts.obstacles, opts.trees, player.mode);
 
   cam.fov = camState.curFov;

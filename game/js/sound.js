@@ -42,6 +42,23 @@ export function playLowBell() {
   });
 }
 
+// Soft rhythmic workshop hammering heard nearby once the workshop is built.
+export function playHammer() {
+  const c = ensureAudio();
+  if (!c) return;
+  const now = c.currentTime;
+  const osc = c.createOscillator();
+  const g = c.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(240, now);
+  osc.frequency.exponentialRampToValueAtTime(110, now + 0.06);
+  g.gain.setValueAtTime(0.055, now);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+  osc.connect(g);
+  g.connect(c.destination);
+  osc.start(now);
+  osc.stop(now + 0.09);
+}
 // Soft woodblock click when a gathering strike lands cleanly.
 export function playStrike(clean = true) {
   const c = ensureAudio();

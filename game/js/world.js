@@ -13,6 +13,8 @@ import {
 } from './land.js';
 import { PROPOSALS } from './open.js';
 import { createPeople } from './people.js';
+import { createTownVisuals, TOWN_CENTER } from './town.js';
+import { campLitLamps } from './rules.js';
 
 export const DAY = STYLES.find(s => s.id === 'woodcut');
 export const NIGHT = MOODS.night;
@@ -377,10 +379,34 @@ function makeLandmarks(scene, style, isPhone) {
   scene.add(bunkerMesh);
 
   // The Camp on the ridge (-215, 575): rigid rows of identical round-topped sheds + smoking chimneys
+  // Windows on each shed can be darkened individually via setColorAt as settlement lamps light up!
   const campSheds = buildCampSheds();
   const shedMesh = get('shed', 'lo').build(style, { count: campSheds.length, shadow: false });
-  campSheds.forEach((sh, i) => place(shedMesh, i, [sh.x, sh.y, sh.z], sh.ry, sh.s));
+  const litCol = new THREE.Color(1, 1, 1);
+  const darkCol = new THREE.Color(0.05, 0.05, 0.05);
+  let campWindowInst = null;
+  shedMesh.children.forEach(m => {
+    if (m.name === 'camp') {
+      m.material = m.material.clone();
+      campWindowInst = m;
+    }
+  });
+  campSheds.forEach((sh, i) => {
+    place(shedMesh, i, [sh.x, sh.y, sh.z], sh.ry, sh.s);
+    if (campWindowInst) campWindowInst.setColorAt(i, litCol);
+  });
+  if (campWindowInst?.instanceColor) campWindowInst.instanceColor.needsUpdate = true;
   scene.add(shedMesh);
+
+  let lastCampLit = -1;
+  function updateCampLamps(litCount) {
+    if (!campWindowInst || litCount === lastCampLit) return;
+    lastCampLit = litCount;
+    for (let i = 0; i < campSheds.length; i++) {
+      campWindowInst.setColorAt(i, i < litCount ? litCol : darkCol);
+    }
+    if (campWindowInst.instanceColor) campWindowInst.instanceColor.needsUpdate = true;
+  }
 
   const chimKit = new Kit();
   const chimneys = [
@@ -395,7 +421,7 @@ function makeLandmarks(scene, style, isPhone) {
   }
   scene.add(chimKit.build(style, { shadow: false }));
 
-  return { campSheds, shedMesh, chimneys };
+  return { campSheds, shedMesh, chimneys, updateCampLamps };
 }
 
 // [P] Twelve small off-path finds combined into a single Kit (only 2-3 draw calls total; zero cubes!).
@@ -540,6 +566,7 @@ export function createWorld(isPhone) {
   const landmarks = makeLandmarks(scene, DAY, isPhone);
   makeSmallFinds(scene, DAY);
   const people = createPeople(scene, DAY, isPhone);
+  const town = createTownVisuals(scene, DAY, isPhone);
 
   // Sleigh + riding musher + 6 huskies + ropes
   const sledGroup = new THREE.Group();
@@ -730,6 +757,7 @@ export function createWorld(isPhone) {
     nearLamps: [],
     campSheds: landmarks.campSheds,
     people,
+    town,
     applyMood,
     prewarmAround(x, z) {
       queueChunksAround(x, z);
@@ -738,7 +766,7 @@ export function createWorld(isPhone) {
       lastPoolX = x; lastPoolZ = z;
       poolDirty = false;
     },
-    sync(player, t, reducedMotion = false) {
+    sync(player, t, reducedMotion = false, rules = null, dt = 1 / 60) {
       updateGround(player.x, player.z);
       queueChunksAround(player.x, player.z);
       stepStreamBudget();
@@ -754,6 +782,10 @@ export function createWorld(isPhone) {
       activeDome.material.uniforms.time.value = t;
       wall.userData.sweep(t);
       people.update(player, t);
+      if (rules) {
+        town.update(t, dt, rules);
+        landmarks.updateCampLamps(campLitLamps(rules));
+      }
 
       // Shadow frustum tightly follows player (within 22m)
       const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
@@ -767,10 +799,14 @@ export function createWorld(isPhone) {
         for (const l of lampLights) l.intensity = 0;
       } else {
         const candidates = [];
-        // Settlement campfire always casts a warm pool
+        // Settlement campfire & built settlement windows cast glowing bare-paper pools at night!
         const dFire = Math.hypot(PLACES.settlement.x - player.x, PLACES.settlement.z - player.z);
-        if (dFire < 70) {
-          candidates.push({ x: PLACES.settlement.x, y: h(PLACES.settlement.x, PLACES.settlement.z) + 1.5, z: PLACES.settlement.z, d: dFire - 25, boost: 1.45 });
+        if (dFire < 75) {
+          candidates.push({ x: PLACES.settlement.x, y: h(PLACES.settlement.x, PLACES.settlement.z) + 1.8, z: PLACES.settlement.z, d: dFire - 32, boost: 1.55 });
+          for (const b of town.builtEntries) {
+            const db = Math.hypot(b.data.x - player.x, b.data.z - player.z);
+            candidates.push({ x: b.data.x, y: h(b.data.x, b.data.z) + 2.6, z: b.data.z, d: db - 16, boost: 1.35 });
+          }
         }
         // Sleigh lantern (ONLY casts light at the sleigh — skis have NO lantern!)
         const slx = player.mode === 'sleigh' ? player.x + fx * 1.7 : player.sleigh.x + Math.sin(player.sleigh.yaw) * 1.7;
@@ -882,9 +918,10 @@ export function createWorld(isPhone) {
         return [player.x + fx * ahead + rx * across, player.y + 0.5 + hash(i, 2) * 7.5, player.z + fz * ahead + rz * across, 0.035 + hash(i, 5) * 0.05, inStorm ? 0.85 : clamp((player.speed - 9) / 14, 0, 0.72)];
       });
 
-      // Rising smoke beacon from Your Settlement fire (visible across the valley!) + Camp chimneys
+      // Rising smoke beacon from Your Settlement fire & chimneys + Camp chimneys
       const smokeSources = [
         { x: PLACES.settlement.x, y: h(PLACES.settlement.x, PLACES.settlement.z) + 1.2, z: PLACES.settlement.z, rise: 38, size: 2.2 },
+        ...town.chimneySources,
         ...landmarks.chimneys.map(([cx, cz]) => ({ x: cx, y: h(cx, cz) + 14.0, z: cz, rise: 32, size: 3.4 })),
       ];
       smoke.fill(i => {

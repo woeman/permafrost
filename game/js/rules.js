@@ -4,13 +4,14 @@
 
 import { clamp, hash } from '../../art-direction/js/kit.js';
 import { VALLEY } from './land.js';
-import { ITEMS, BASE_PACK_LIMIT, TRADES, TRADE_IDS, RECIPES } from '../content/things.js';
+import { ITEMS, BASE_PACK_LIMIT, TRADES, TRADE_IDS, RECIPES, BUILD_COSTS } from '../content/things.js';
 import { PROPOSALS } from './open.js';
 
 export const DAY_LENGTH = 960; // 16-minute full day
 export const MAP_COLS = 48;
 export const MAP_ROWS = 32;
 export const MAX_LEVEL = 40;
+export const TOTAL_VALLEY_LAMPS = 15; // Exact conserved pool shared between town and camp on the hill
 
 export const PRINT_MODES = [
   { id: 'full',   label: 'Full print',   lines: 1.0 },
@@ -70,7 +71,51 @@ export function createRulesState() {
     skiDistAcc: 0,
     // Pending level-up notifications [{ tradeId, name, level, unlock }]
     levelUps: [],
+    // Settlement (Milestone 4): placed buildings in BUILDS order + hands state
+    settlement: {
+      buildings: [], // [{ stepIndex, id, model, x, z, ry }]
+      handsAccepted: false,
+    },
   };
+}
+
+// [P] Conserved lamp total: every lamp/window lit in the settlement puts one out in the camp on the hill.
+export function townLitLamps(rules) {
+  let lit = 1; // Starting campfire counts as 1
+  const list = rules.settlement?.buildings || [];
+  for (const b of list) {
+    const def = BUILD_COSTS[b.stepIndex];
+    if (def) lit += def.lamps || 1;
+  }
+  return clamp(lit, 1, TOTAL_VALLEY_LAMPS);
+}
+
+export function campLitLamps(rules) {
+  if (!PROPOSALS.campLampsDrain) return TOTAL_VALLEY_LAMPS;
+  return Math.max(0, TOTAL_VALLEY_LAMPS - townLitLamps(rules));
+}
+
+export function nextBuildStep(rules) {
+  const idx = (rules.settlement?.buildings || []).length;
+  return idx < BUILD_COSTS.length ? { stepIndex: idx, ...BUILD_COSTS[idx] } : null;
+}
+
+export function placeSettlementBuilding(rules, x, z, ry, { free = false } = {}) {
+  const next = nextBuildStep(rules);
+  if (!next) return { ok: false, reason: 'Everything in the settlement is built.' };
+  if (!free && !hasCost(rules, next.cost)) return { ok: false, reason: 'Not enough supplies in your pack.' };
+  if (!free) spendCost(rules, next.cost);
+  const rec = {
+    stepIndex: next.stepIndex,
+    id: next.id,
+    model: next.model,
+    x: +Number(x).toFixed(2),
+    z: +Number(z).toFixed(2),
+    ry: +Number(ry || 0).toFixed(3),
+  };
+  rules.settlement.buildings.push(rec);
+  const levelUp = addXp(rules, 'building', 40);
+  return { ok: true, building: rec, levelUp, townLamps: townLitLamps(rules), campLamps: campLitLamps(rules) };
 }
 
 export function cyclePrintMode(rules) {

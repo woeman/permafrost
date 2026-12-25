@@ -7,7 +7,7 @@ import { ITEMS, TRADES } from '../content/things.js';
 import { STATIONS } from '../content/talk.js';
 import {
   MAP_COLS, MAP_ROWS, isExplored,
-  tradeLevel, xpForLevel, nextUnlock, packCapacity, packUsed, countItem,
+  tradeLevel, xpForLevel, nextUnlock, packCapacity, packUsed, countItem, nextBuildStep, hasCost,
 } from './rules.js';
 
 const PAT_LINES = [
@@ -53,6 +53,9 @@ export function createStrips() {
   const elGatherHint = document.getElementById('gather-hint');
   const elGatherNeedle = document.getElementById('gather-needle');
   const elGatherSweet = document.getElementById('gather-sweet');
+  const elBuild = document.getElementById('strip-build');
+  const elBuildName = document.getElementById('build-name');
+  const elBuildCost = document.getElementById('build-cost');
   const elMenu = document.getElementById('strip-menu');
   const elMap = document.getElementById('strip-map');
   const elPack = document.getElementById('strip-pack');
@@ -434,13 +437,41 @@ export function createStrips() {
 
     elTime.classList.toggle('faded', fadeOut);
 
+    // Build-mode bottom strip (shows current build step & supply costs; no red warnings)
+    const buildActive = !!opts.buildCursor?.active;
+    if (buildActive) {
+      const next = nextBuildStep(rules);
+      if (next) {
+        const parts = Object.entries(next.cost).map(([id, qty]) => {
+          const have = countItem(rules, id);
+          return `${ITEMS[id]?.name || id} ${have}/${qty}`;
+        });
+        const affordable = hasCost(rules, next.cost);
+        const status = !opts.buildCursor.valid
+          ? 'Move to clear snow'
+          : (affordable ? 'E place · R turn · B leave' : 'Need more supplies · B leave');
+        elBuildName.textContent = `${next.stepIndex + 1}/9  ${next.name}`;
+        elBuildCost.textContent = `${parts.join(' · ')} — ${status}`;
+        elBuild.hidden = false;
+      } else {
+        elBuild.hidden = true;
+      }
+    } else {
+      elBuild.hidden = true;
+    }
+
     // At most 1 contextual action prompt
     const nearNpc = opts.nearNeighbour || null;
+    const nearBoard = !!opts.nearNoticeboard;
     const station = findNearbyStation(player);
     const curio = findNearbyCurio(player);
     const dSleigh = Math.hypot(player.x - player.sleigh.x, player.z - player.sleigh.z);
-    if (!auto.active && !overlay && !gather && player.tipped <= 0) {
-      if (nearNpc && player.speed < 6.0) {
+    if (!auto.active && !overlay && !gather && !buildActive && player.tipped <= 0) {
+      if (nearBoard && player.speed < 6.0) {
+        elAction.textContent = 'E  Hands available';
+        elAction.hidden = false;
+        elAction.classList.remove('faded');
+      } else if (nearNpc && player.speed < 6.0) {
         elAction.textContent = `E  Talk to ${nearNpc.name}`;
         elAction.hidden = false;
         elAction.classList.remove('faded');

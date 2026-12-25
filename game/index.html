@@ -316,6 +316,11 @@ html, body {
   <div id="gather-hint">Press E at the mark</div>
 </div>
 
+<div id="strip-build" class="strip" hidden style="bottom:20px;left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));padding:10px 16px;z-index:18;">
+  <div id="build-name" style="font-family:'IM Fell English',Georgia,serif;font-size:21px;"></div>
+  <div id="build-cost" style="font-size:15px;color:#334a54;margin-top:2px;"></div>
+</div>
+
 <div id="strip-speech" class="strip" hidden role="status" aria-live="polite">
   <div id="speech-name"></div>
   <p id="speech-text"></p>
@@ -347,6 +352,7 @@ html, body {
   <h2>Permafrost</h2>
   <div id="menu-list">
     <button class="menu-item selected" data-action="resume">Keep going</button>
+    <button class="menu-item" data-action="build">Build settlement (B)</button>
     <button class="menu-item" data-action="pack">Pack &amp; trades (Q)</button>
     <button class="menu-item" data-action="map">Open map (M)</button>
     <button class="menu-item" data-action="restart">Run from the Low Pass (R)</button>
@@ -354,7 +360,7 @@ html, body {
     <button class="menu-item" data-action="mood">Weather: day</button>
     <button class="menu-item" data-action="lines">Print lines: Full print</button>
   </div>
-  <div class="menu-keys">W A S D move · F sleigh/skis · C dogs · Q pack · M map · I J K L camera · E act</div>
+  <div class="menu-keys">W A S D move · B build · F sleigh/skis · C dogs · Q pack · M map · I J K L camera · E act</div>
 </div>
 
 <div id="touch-ui">

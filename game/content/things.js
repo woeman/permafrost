@@ -119,16 +119,17 @@ export const RECIPES = {
   carving: { id: 'carving', trade: 'carving', input: { timber: 1 }, output: { carving: 1 }, xp: 25 },
 };
 
-// Nine settlement build steps (order matches BUILDS in art-direction/js/scenes.js; built in Milestone 4).
+// Nine settlement build steps (order matches BUILDS in art-direction/js/scenes.js).
 // Timber & ice come from gathering; rope & coal come from people who get them from him.
+// Each step adds `lamps` lit windows/lanterns in town (summing to 14 + 1 starting fire = 15 = total camp sheds).
 export const BUILD_COSTS = [
-  { id: 'cabin1',     name: 'A fire and one cabin',    model: 'cabin',      cost: { timber: 4, ice: 2 } },
-  { id: 'kennel',     name: 'A kennel for the huskies',model: 'kennel',     cost: { timber: 4, rope: 1 } },
-  { id: 'workshop',   name: 'A workshop',              model: 'workshop',   cost: { timber: 6, ice: 2, rope: 1 } },
-  { id: 'glasshouse', name: 'A glasshouse',            model: 'glasshouse', cost: { timber: 4, ice: 6, coal: 1 } },
-  { id: 'cabin2',     name: 'A second cabin',          model: 'cabin',      cost: { timber: 6, ice: 3, rope: 1 } },
-  { id: 'hall',       name: 'The great hall',          model: 'hall',       cost: { timber: 10, ice: 6, rope: 2, coal: 2 } },
-  { id: 'belfry',     name: 'A bell tower',            model: 'belfry',     cost: { timber: 8, ice: 8, rope: 2, coal: 2 } },
-  { id: 'tree',       name: 'The tree',                model: 'tree',       cost: { timber: 4, rope: 2, coal: 2 } },
-  { id: 'lamps',      name: 'Lamps down every path',   model: 'lampPost',   cost: { timber: 4, ice: 4, coal: 3 } },
+  { id: 'cabin1',     name: 'A fire and one cabin',    model: 'cabin',      lamps: 1, cost: { timber: 4, ice: 2 } },
+  { id: 'kennel',     name: 'A kennel for the huskies',model: 'kennel',     lamps: 1, cost: { timber: 4, rope: 1 } },
+  { id: 'workshop',   name: 'A workshop',              model: 'workshop',   lamps: 2, cost: { timber: 6, ice: 2, rope: 1 } },
+  { id: 'glasshouse', name: 'A glasshouse',            model: 'glasshouse', lamps: 1, cost: { timber: 4, ice: 6, coal: 1 } },
+  { id: 'cabin2',     name: 'A second cabin',          model: 'cabin',      lamps: 1, cost: { timber: 6, ice: 3, rope: 1 } },
+  { id: 'hall',       name: 'The great hall',          model: 'hall',       lamps: 2, cost: { timber: 10, ice: 6, rope: 2, coal: 2 } },
+  { id: 'belfry',     name: 'A bell tower',            model: 'belfry',     lamps: 1, cost: { timber: 8, ice: 8, rope: 2, coal: 2 } },
+  { id: 'tree',       name: 'The tree',                model: 'tree',       lamps: 2, cost: { timber: 4, rope: 2, coal: 2 } },
+  { id: 'lamps',      name: 'Lamps down every path',   model: 'lampPost',   lamps: 3, cost: { timber: 4, ice: 4, coal: 3 } },
 ];

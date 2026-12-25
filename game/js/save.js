@@ -2,11 +2,11 @@
 // Handles no save, old v1 saves, and broken/corrupt saves gracefully without losing valid data.
 
 import { clamp } from '../../art-direction/js/kit.js';
-import { ITEMS, TRADE_IDS } from '../content/things.js';
+import { ITEMS, TRADE_IDS, BUILD_COSTS } from '../content/things.js';
 import { createRulesState, MAP_COLS, MAP_ROWS, packCapacity, packUsed, addItem } from './rules.js';
 
 export const SAVE_KEY = 'permafrost-1';
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export function serializeSave(rules, player = null) {
   let exploredHex = '';
@@ -27,6 +27,12 @@ export function serializeSave(rules, player = null) {
     pack: { ...rules.pack },
     helpedNeighbours: [...rules.helpedNeighbours],
     discoveredFinds: [...rules.discoveredFinds],
+    settlement: {
+      buildings: (rules.settlement?.buildings || []).map(b => ({
+        stepIndex: b.stepIndex, id: b.id, model: b.model, x: b.x, z: b.z, ry: b.ry,
+      })),
+      handsAccepted: !!rules.settlement?.handsAccepted,
+    },
     exploredHex,
     player: player ? {
       mode: player.mode,
@@ -85,6 +91,28 @@ export function applySaveData(raw, rules = createRulesState()) {
   }
   if (Array.isArray(data.discoveredFinds)) {
     for (const id of data.discoveredFinds) if (typeof id === 'string') rules.discoveredFinds.add(id);
+  }
+  if (data.settlement && typeof data.settlement === 'object') {
+    rules.settlement.handsAccepted = !!data.settlement.handsAccepted;
+    if (Array.isArray(data.settlement.buildings)) {
+      const clean = [];
+      for (const b of data.settlement.buildings) {
+        if (!b || typeof b !== 'object') continue;
+        const idx = Math.floor(Number(b.stepIndex));
+        const def = BUILD_COSTS[idx];
+        if (!def || idx !== clean.length) continue;
+        if (!Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
+        clean.push({
+          stepIndex: idx,
+          id: def.id,
+          model: def.model,
+          x: clamp(b.x, -260, -60),
+          z: clamp(b.z, 380, 580),
+          ry: Number.isFinite(b.ry) ? b.ry : 0,
+        });
+      }
+      rules.settlement.buildings = clean;
+    }
   }
   if (typeof data.exploredHex === 'string' && data.exploredHex.length === (MAP_COLS * MAP_ROWS) / 4) {
     for (let i = 0; i < data.exploredHex.length; i++) {

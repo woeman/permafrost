@@ -4,10 +4,12 @@ import {
   createRulesState, xpForLevel, levelFromXp, addXp, tradeLevel, addNoticing, noticingLevel,
   packCapacity, packUsed, addItem, countItem, hasCost, spendCost, performGather, eatItem,
   interactNeighbour, recordTravelProgress,
+  TOTAL_VALLEY_LAMPS, townLitLamps, campLitLamps, placeSettlementBuilding,
 } from '../js/rules.js';
 import { applySaveData, serializeSave, loadSave, writeSave } from '../js/save.js';
 import { TRADES, BUILD_COSTS } from '../content/things.js';
 import { NEIGHBOURS } from '../content/talk.js';
+import { snapToRingGrid, canPlaceBuilding, TOWN_CENTER } from '../js/town.js';
 import { createSleighState, stepPlayer, DT } from '../js/travel.js';
 import { createAutoState, startAutoTour, stepAuto } from '../js/auto.js';
 import { buildRunTrees, PLACES } from '../js/land.js';
@@ -173,3 +175,39 @@ test('watch-me-play reaches Level 3 in two trades within 10 minutes (no tutorial
   assert.ok(twoAtLv3Time !== null && twoAtLv3Time <= 600,
     `Expected Level 3 in 2 trades within 600s, reached at ${twoAtLv3Time}s (mushing=${tradeLevel(rules, 'mushing')}, timber=${tradeLevel(rules, 'timber')})`);
 });
+
+test('lit lamps in the settlement plus lit lamps in the camp always add up to TOTAL_VALLEY_LAMPS across all 9 build steps', () => {
+  const rules = createRulesState();
+  assert.equal(townLitLamps(rules) + campLitLamps(rules), TOTAL_VALLEY_LAMPS);
+  let prevCamp = campLitLamps(rules);
+
+  for (let i = 0; i < BUILD_COSTS.length; i++) {
+    const def = BUILD_COSTS[i];
+    const ang = (i % 5) * 1.25 + (i >= 5 ? 0.5 : 0);
+    const r = i < 5 ? 9.5 : 22.0;
+    const pos = snapToRingGrid(TOWN_CENTER.x + Math.sin(ang) * r, TOWN_CENTER.z + Math.cos(ang) * r);
+    assert.ok(canPlaceBuilding(pos.x, pos.z, def.model, rules.settlement.buildings), `slot ${i} should be valid`);
+    const res = placeSettlementBuilding(rules, pos.x, pos.z, ang, { free: true });
+    assert.equal(res.ok, true);
+    const townL = townLitLamps(rules);
+    const campL = campLitLamps(rules);
+    assert.equal(townL + campL, TOTAL_VALLEY_LAMPS, `Step ${i + 1}: town (${townL}) + camp (${campL}) must equal ${TOTAL_VALLEY_LAMPS}`);
+    assert.ok(campL < prevCamp, `camp must get darker at step ${i + 1}`);
+    prevCamp = campL;
+  }
+  assert.equal(campLitLamps(rules), 0, 'all camp windows on the hill go out once the whole settlement is lit');
+
+  // Round-trip save/reload preserves all 9 placed buildings at exact positions
+  const mem = new Map();
+  const mockStorage = { getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
+  writeSave(rules, null, mockStorage);
+  const reloaded = loadSave(mockStorage);
+  assert.equal(reloaded.rules.settlement.buildings.length, 9);
+  for (let i = 0; i < 9; i++) {
+    assert.equal(reloaded.rules.settlement.buildings[i].x, rules.settlement.buildings[i].x);
+    assert.equal(reloaded.rules.settlement.buildings[i].z, rules.settlement.buildings[i].z);
+    assert.equal(reloaded.rules.settlement.buildings[i].ry, rules.settlement.buildings[i].ry);
+  }
+  assert.equal(townLitLamps(reloaded.rules) + campLitLamps(reloaded.rules), TOTAL_VALLEY_LAMPS);
+});
+

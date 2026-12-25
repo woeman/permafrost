@@ -12,10 +12,12 @@ import {
   createRulesState, cyclePrintMode, currentPrintMode, advanceClock, revealMap,
   performGather, interactNeighbour, recordTravelProgress, eatItem,
   tradeLevel, addNoticing, packUsed, packCapacity,
+  placeSettlementBuilding, nextBuildStep, townLitLamps, campLitLamps, addItem,
 } from './rules.js';
-import { PROPOSALS } from './open.js';
+import { TOWN_CENTER } from './town.js';
+import { PROPOSALS, OPEN } from './open.js';
 import { loadSave, writeSave } from './save.js';
-import { playLowBell, playStrike } from './sound.js';
+import { playLowBell, playStrike, playHammer } from './sound.js';
 
 const canvas = document.getElementById('game-canvas');
 const isPhone = () => window.innerWidth < 700;
@@ -41,6 +43,7 @@ rules.reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').
 painter.lines = currentPrintMode(rules).lines;
 
 const world = createWorld(isPhone());
+world.town.syncFromRules(rules);
 const player = createSleighState(4);
 const camState = createCameraState();
 const auto = createAutoState();
@@ -92,13 +95,64 @@ const touch = {
   padId: null, padOriginX: 0, padOriginY: 0,
 };
 
+function toggleBuildMode() {
+  if (world.town.cursor.active) {
+    world.town.closeBuildMode();
+    return;
+  }
+  const dSet = Math.hypot(player.x - TOWN_CENTER.x, player.z - TOWN_CENTER.z);
+  if (dSet > 85) {
+    strips.showSpeech('Settlement', 'Return near your fire to place buildings.', 3.0);
+    return;
+  }
+  if (!world.town.openBuildMode(rules)) {
+    strips.showSpeech('Settlement', 'Every building in the settlement is standing.', 3.0);
+    return;
+  }
+  auto.active = false;
+  strips.hideSpeech();
+  strips.setMenuOpen(false);
+}
+
 function handleActionKey() {
+  if (world.town.cursor.active) {
+    if (!world.town.cursor.valid) {
+      strips.showSpeech('Settlement', 'Clear snow is needed before you put that down.', 2.2);
+      return;
+    }
+    const res = placeSettlementBuilding(rules, world.town.cursor.x, world.town.cursor.z, world.town.cursor.ry);
+    if (!res.ok) {
+      strips.showSpeech('Settlement', res.reason, 2.8);
+      return;
+    }
+    world.town.addBuiltVisual(res.building, false);
+    playStrike(true);
+    flushLevelUps();
+    persist();
+    // Advance immediately to next building ghost, or close if all 9 are standing
+    if (!world.town.openBuildMode(rules)) {
+      world.town.closeBuildMode();
+    }
+    return;
+  }
   if (strips.isGathering()) {
     const res = strips.strikeGather();
     if (res) finishGather(res);
     return;
   }
   if (strips.isSpeechOpen()) { strips.hideSpeech(); return; }
+
+  // Noticeboard "Hands available" (Section 8.2 & Section 10: neutral offer, zero judgement either way)
+  if (world.town.nearNoticeboard(player) && player.speed < 6.0 && OPEN.hands === 'offered') {
+    if (!rules.settlement.handsAccepted) {
+      rules.settlement.handsAccepted = true;
+      persist();
+      strips.showSpeech('Noticeboard', 'Hands available. Two quiet workers set their bowls by the fire and wait.', 4.5);
+    } else {
+      strips.showSpeech('Noticeboard', 'Hands available. Warm soup is laid out by the hall door.', 3.8);
+    }
+    return;
+  }
 
   const npc = world.people.nearest(player, 7.5);
   if (npc && player.speed < 6.0) {
@@ -148,12 +202,19 @@ function bindKeyboard() {
 
     if (k === 'escape') {
       e.preventDefault();
-      if (strips.isGathering()) strips.cancelGather();
+      if (world.town.cursor.active) world.town.closeBuildMode();
+      else if (strips.isGathering()) strips.cancelGather();
       else if (strips.isMapOpen()) strips.setMapOpen(false);
       else if (strips.isPackOpen()) strips.setPackOpen(false);
       else if (strips.isMenuOpen()) { strips.setMenuOpen(false); persist(); }
       else if (strips.isSpeechOpen()) strips.hideSpeech();
       else strips.setMenuOpen(true);
+      return;
+    }
+
+    if (k === 'b' && !strips.isMenuOpen() && !strips.isGathering() && !strips.isMapOpen() && !strips.isPackOpen()) {
+      e.preventDefault();
+      toggleBuildMode();
       return;
     }
 
@@ -215,6 +276,10 @@ function bindKeyboard() {
     }
     if (k === 'r') {
       e.preventDefault();
+      if (world.town.cursor.active) {
+        world.town.rotateCursor();
+        return;
+      }
       auto.active = false;
       resetRun(player);
       world.prewarmAround(player.x, player.z);
@@ -256,6 +321,9 @@ function bindKeyboard() {
 function activateMenu(action) {
   if (action === 'resume') {
     strips.setMenuOpen(false);
+  } else if (action === 'build') {
+    strips.setMenuOpen(false);
+    toggleBuildMode();
   } else if (action === 'pack') {
     strips.setPackOpen(true, rules);
   } else if (action === 'map') {
@@ -374,7 +442,7 @@ resize();
 let avgMs = 16.6, slowTicks = 0, frameCount = 0;
 let lastCalls = 0, lastTris = 0, maxPauseMs = 0;
 let lastNow = performance.now();
-let acc = 0, noticeTick = 0;
+let acc = 0, noticeTick = 0, townSoundTick = 0;
 
 function readPlayerInput() {
   const throttle = (held.has('w') || held.has('arrowup') ? 1 : 0)
@@ -438,7 +506,13 @@ function tick(now) {
       const prevDrift = player.driftBoost;
 
       let inp;
-      if (strips.isGathering()) {
+      if (world.town.cursor.active) {
+        // W A S D moves the build ghost across the settlement snow; Shift moves faster
+        const mvX = (held.has('a') || held.has('arrowleft') ? 1 : 0) - (held.has('d') || held.has('arrowright') ? 1 : 0);
+        const mvZ = (held.has('w') || held.has('arrowup') ? 1 : 0) - (held.has('s') || held.has('arrowdown') ? 1 : 0);
+        world.town.moveCursor(mvX, mvZ, held.has('shift'), DT, rules);
+        inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
+      } else if (strips.isGathering()) {
         inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
       } else if (auto.active) {
         if (stepAutoGather(DT)) inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
@@ -477,15 +551,27 @@ function tick(now) {
     }
   }
 
+  // Subtle workshop hammering & belfry chimes when strolling around the growing settlement
+  if (!paused && Math.hypot(player.x - TOWN_CENTER.x, player.z - TOWN_CENTER.z) < 42) {
+    townSoundTick += dt;
+    if (townSoundTick > 2.4) {
+      townSoundTick = 0;
+      if (world.town.hasWorkshop()) playHammer();
+    }
+  }
+
   const nearNeighbour = world.people.nearest(player, 7.5);
   updateCamera(world.camera, camState, player, readCameraControls(), dt, {
     reducedMotion: rules.reducedMotion,
     speaker: strips.getSpeaker(),
+    buildCursor: world.town.cursor.active ? { ...world.town.cursor, center: TOWN_CENTER } : null,
   });
-  world.sync(player, player.t, rules.reducedMotion);
+  world.sync(player, player.t, rules.reducedMotion, rules, dt);
   strips.update(player, auto, rules, dt, {
     printModeLabel: currentPrintMode(rules).label,
     nearNeighbour,
+    nearNoticeboard: world.town.nearNoticeboard(player),
+    buildCursor: world.town.cursor,
     onGatherFinish: finishGather,
   });
 
@@ -520,7 +606,7 @@ window.pf = {
     const levels = {};
     for (const k of Object.keys(rules.xp)) levels[k] = tradeLevel(rules, k);
     return {
-      milestone: 3,
+      milestone: 4,
       mode: player.mode,
       mood: rules.currentMood,
       dayNumber: rules.dayNumber,
@@ -536,6 +622,12 @@ window.pf = {
       auto: auto.active,
       mapOpen: strips.isMapOpen(),
       packOpen: strips.isPackOpen(),
+      buildOpen: world.town.cursor.active,
+      buildValid: world.town.cursor.valid,
+      buildings: rules.settlement.buildings.length,
+      townLamps: townLitLamps(rules),
+      campLamps: campLitLamps(rules),
+      handsAccepted: rules.settlement.handsAccepted,
       pack: { ...rules.pack },
       levels,
       finds: rules.discoveredFinds.size,
@@ -544,6 +636,11 @@ window.pf = {
       camZoom: +camState.userZoom.toFixed(3),
       lines: painter.lines,
     };
+  },
+  give(item, qty = 10) {
+    // Helper for inspecting/testing later stages without grinding
+    rules.pack[item] = (rules.pack[item] || 0) + qty;
+    return rules.pack[item];
   },
   go(place) {
     const p = PLACES[place];

@@ -255,8 +255,10 @@ export function isOnLake(x, z) {
 
 function nearLandmark(x, z) {
   for (const b of BUNKERS) if (Math.hypot(x - b.x, z - b.z) < 17) return true;
-  if (Math.hypot(x - PLACES.settlement.x, z - PLACES.settlement.z) < 28) return true;
+  if (Math.hypot(x - PLACES.settlement.x, z - PLACES.settlement.z) < 34) return true;
   if (Math.hypot(x - PLACES.camp.x, z - PLACES.camp.z) < 42) return true;
+  // Clear visual sightline corridor from the settlement fire up to the camp on the hill
+  if (x > -245 && x < -140 && z > 475 && z < 585) return true;
   if (Math.hypot(x - PLACES.kettleLake.x, z - PLACES.kettleLake.z) < 62) return true;
   if (z > 835 && Math.abs(x) < 54) return true;
   for (const f of SMALL_FINDS) if (Math.hypot(x - f.x, z - f.z) < 6.5) return true;
@@ -418,7 +420,7 @@ export function generateChunk(cx, cz) {
   return { cx, cz, trees, rocks };
 }
 
-// Camp shed rows on the northeast ridge (rigid, perfectly regular, matching settlement-woodcut.jpg).
+// Camp shed rows on the northeast ridge (rigid, perfectly regular, windows facing down towards the settlement fire!).
 export function buildCampSheds() {
   const sheds = [];
   for (let r = 0; r < 3; r++) {
@@ -428,7 +430,7 @@ export function buildCampSheds() {
       sheds.push({
         id: sheds.length,
         x, y: h(x, z) + 0.1, z,
-        ry: 0.55,
+        ry: 2.62, // +Z windows face south-southeast straight down towards Your Settlement (-160, 480)
         s: 1.05,
         lit: true,
       });

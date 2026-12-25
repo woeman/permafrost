@@ -7,4 +7,6 @@ export const RED = {
   'husky collars': 'the borrowed team wears his collars',
   'settlement campfire': '[P] fire prints red, because the coal is his',
   'neighbours’ scarves': 'wool from his depot, matching settlement-night.jpg',
+  'settlement doors (cabin, kennel, workshop, hall)': 'timber milled and supplied from his depot',
+  'glasshouse tomato': 'grown under glass heated by his coal',
 };

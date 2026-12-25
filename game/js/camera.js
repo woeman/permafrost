@@ -117,6 +117,34 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
   const floorY = h(px, pz) + 0.75;
   if (py < floorY) py = floorY;
 
+  // In Build Mode (B), overlook the Settlement fire with the camp hill visible behind (matching settlement-woodcut.jpg!)
+  // I J K L and U O still freely orbit and zoom the build view.
+  if (opts.buildCursor?.active) {
+    const bc = opts.buildCursor;
+    const focusX = bc.center.x * 0.6 + bc.x * 0.4;
+    const focusZ = bc.center.z * 0.6 + bc.z * 0.4;
+    const focusY = h(focusX, focusZ) + 2.4;
+    const dist = (asp < 0.85 ? 52 : 42) * camState.userZoom;
+    // Looking north-northeast from south-southwest puts all 15 camp sheds on the hill directly behind the fire!
+    const yaw = wrapAngle(Math.PI - 0.36 + camState.userYaw);
+    const pitch = clamp(0.24 + camState.userPitch, 0.08, 1.15);
+    const cp = Math.cos(pitch);
+    const cx = focusX + Math.sin(yaw) * cp * dist;
+    const cz = focusZ + Math.cos(yaw) * cp * dist;
+    const cy = Math.max(h(cx, cz) + 2.5, focusY + Math.sin(pitch) * dist);
+    const k = 1 - Math.exp(-6.5 * dt);
+    cam.fov += (42 - cam.fov) * k;
+    cam.position.set(
+      cam.position.x + (cx - cam.position.x) * k,
+      cam.position.y + (cy - cam.position.y) * k,
+      cam.position.z + (cz - cam.position.z) * k,
+    );
+    cam.up.set(0, 1, 0);
+    cam.lookAt(focusX, focusY + 1.5, focusZ);
+    cam.updateProjectionMatrix();
+    return;
+  }
+
   // When talking to someone, frame the speaker cleanly from their sunlit side (never behind player's scarf)
   if (opts.speaker && camState.idleTime > 0.25) {
     const sp = opts.speaker;

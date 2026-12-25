@@ -1183,6 +1183,7 @@ window.pf = {
         z: opts.z ?? 526,
         yaw: opts.yaw ?? 0.34,
       });
+      launch.wake = 1.0;
       rules.currentMood = 'day';
       world.applyMood('day');
       lastFlightZone = 'clouds';

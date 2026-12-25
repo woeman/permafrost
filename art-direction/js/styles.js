@@ -162,30 +162,33 @@ const FINISH = {
       }
       if(goldAmt>.001){
         vec3 goldInk=vec3(.890,.675,.227)*(.94+.08*grainy);
-        float goldTag=smoothstep(.16,.34,min(c.r,c.g)-c.b)*(1.-red);
+        float zDist=exp2(e.b*9.5)-1.;
+        float goldTag=smoothstep(.14,.32,min(c.r,c.g)-c.b)*(1.-red)*step(20.,zDist);
         if(goldTag>.01) o=mix(o,goldInk,goldTag*goldAmt*(1.-edge*.85));
         if(dim<.5){
           if(e.a<.5&&sunUv.z>.5){
             vec2 q=(vUv-sunUv.xy)*vec2(res.x/res.y,1.); float rS=length(q), aS=atan(q.y,q.x);
-            float ray=step(.62,fract(aS/6.28318*18.+(vn(p*.02)-.5)*.08));
-            float rayBand=ray*smoothstep(.115,.13,rS)*smoothstep(.88,.22,rS);
-            float sunRim=smoothstep(.092,.106,rS)*smoothstep(.125,.108,rS);
-            o=mix(o,goldInk,clamp(rayBand*.82+sunRim,0.,1.)*goldAmt);
-          } else if(e.a>.5&&L>.84&&red<.2){
-            float sunSide=smoothstep(.58,.36,e.r)*smoothstep(.45,.66,e.g);
-            float cloudRim=edge*sunSide*step(.84,L);
-            o=mix(o,goldInk,cloudRim*goldAmt);
+            float ray=step(.62,fract(aS/6.28318*20.+(vn(p*.02)-.5)*.08));
+            float rayBand=ray*smoothstep(.112,.128,rS)*smoothstep(.92,.24,rS);
+            float sunRim=smoothstep(.092,.106,rS)*smoothstep(.126,.108,rS);
+            o=mix(o,goldInk,clamp(rayBand*.90+sunRim,0.,1.)*goldAmt);
+          } else if(e.a>.5&&zDist>26.&&L>.83&&L2>.80&&red<.2){
+            // Crisp flat gold leaf strictly along upper sunward cloud edges (>26m away & bright cloud on both sides — never chains/people/sleigh!)
+            vec2 nu=e.rg*2.-1.;
+            float topRim=step(.36,nu.y)*step(.18,edge);
+            float crestBand=step(.62,nu.y)*(1.-step(.80,nu.y));
+            o=mix(o,goldInk,clamp(max(topRim,crestBand*.92),0.,1.)*goldAmt);
           }
         } else if(e.a<.5&&mood.x>.5){
           // Night above the clouds: carved folded gold-leaf aurora curtains (flat ink, zero gradient!)
           vec2 av=vec2(vUv.x*2.6,vUv.y);
-          float fold1=.62+.11*sin(av.x*2.4+time*.18)+.06*sin(av.x*5.2-time*.11);
-          float fold2=.74+.09*sin(av.x*3.1-time*.14+1.6)+.05*cos(av.x*6.4+time*.09);
+          float fold1=.56+.11*sin(av.x*2.4+time*.18)+.06*sin(av.x*5.2-time*.11);
+          float fold2=.70+.09*sin(av.x*3.1-time*.14+1.6)+.05*cos(av.x*6.4+time*.09);
           float rib=abs(fract(av.x*11.+sin(av.y*6.)*.35)-.5)*2.;
-          float cur1=smoothstep(fold1-.012,fold1+.012,av.y)*(1.-smoothstep(fold1+.14,fold1+.165,av.y))*step(.22,rib);
-          float cur2=smoothstep(fold2-.012,fold2+.012,av.y)*(1.-smoothstep(fold2+.11,fold2+.135,av.y))*step(.28,rib);
-          float cEdge=(smoothstep(fold1-.016,fold1-.003,av.y)*(1.-smoothstep(fold1+.003,fold1+.016,av.y)))
-                     +(smoothstep(fold2-.016,fold2-.003,av.y)*(1.-smoothstep(fold2+.003,fold2+.016,av.y)));
+          float cur1=step(fold1,av.y)*(1.-step(fold1+.155,av.y))*step(.22,rib);
+          float cur2=step(fold2,av.y)*(1.-step(fold2+.125,av.y))*step(.28,rib);
+          float cEdge=(step(fold1-.008,av.y)*(1.-step(fold1+.008,av.y)))
+                     +(step(fold2-.008,av.y)*(1.-step(fold2+.008,av.y)));
           float au=clamp(max(cur1,cur2),0.,1.)*goldAmt;
           o=mix(o,goldInk,au);
           o=mix(o,vec3(.075,.065,.07),clamp(cEdge,0.,1.)*goldAmt);

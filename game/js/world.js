@@ -769,7 +769,13 @@ function makeSkyLayer(scene, style, isPhone) {
     }
   }
 
-  city.add(k.build(style, { shadow: false }));
+  // Sky City gilded rims & keys print in the 5th ink (gold leaf #e3ac3a) ONLY above the clouds (never on ground/people!)
+  const goldTagCol = new THREE.Color('#ffe830');
+  const skyCityStyle = {
+    ...style,
+    colour: key => (key === 'gold' ? goldTagCol : style.colour(key)),
+  };
+  city.add(k.build(skyCityStyle, { shadow: false }));
   city.position.set(CLOUD_DECK.cityX, CLOUD_DECK.cityY, CLOUD_DECK.cityZ);
   // Rotate PI so Colossus's front (+Z local) & Hall Doorway face -Z (south toward arriving sleigh & settlement),
   // while the giant keys behind his back (-Z local) face +Z (north, unseen unless you fly round behind!)
@@ -1751,7 +1757,8 @@ export function createWorld(isPhone) {
       fu.wake = launch ? launch.wake : 0;
       fu.frost = launch ? (reducedMotion ? launch.frostMelt : launch.frostAmt) : 0;
       fu.breakFlash = (launch && !reducedMotion) ? launch.breakFlash : 0;
-      fu.goldAmt = aboveClouds ? 1.0 : 0.0;
+      // 5th ink (gold leaf #e3ac3a): ONLY above the clouds, NEVER on ground, people, or buttons!
+      fu.goldAmt = (aboveClouds && !world.inside) ? clamp(launch ? launch.wake : 1, 0, 1) : 0.0;
       // Beat 4 (SILENCE): if the camp ridge is inside the camera view, the last clear frosted gap subtly frames it!
       let gapX = 0.5, gapY = 0.52;
       if (launch && launch.silenceAmt > 0.05) {

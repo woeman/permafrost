@@ -127,3 +127,26 @@ test('Part 4: launch works from foot, from skis, and from right beside a cabin w
     assert.equal(st.mode, 'flying');
   }
 });
+
+test('Part 6: wake reaches 1 in the sky and falls back to 0 over 3 seconds after landing in the valley', () => {
+  const st = createSleighState(4);
+  const ls = createLaunchState();
+  for (let i = 0; i < Math.ceil(6.0 / DT); i++) {
+    stepLaunch(ls, st, { fDown: true, allowed: true, dt: DT });
+    if (st.mode === 'flying') break;
+  }
+  assert.equal(st.mode, 'flying');
+  assert.equal(ls.wake, 1, 'Wake should be 1.0 while flying in the sky');
+  // Land back in the valley
+  st.mode = 'sleigh';
+  st.y = h(st.x, st.z);
+  st.grounded = true;
+  for (let i = 0; i < Math.round(1.5 / DT); i++) {
+    stepLaunch(ls, st, { fDown: false, allowed: true, dt: DT });
+  }
+  assert.ok(ls.wake > 0.38 && ls.wake < 0.62, `Wake at 1.5 s after landing should be ~0.5, got ${ls.wake}`);
+  for (let i = 0; i < Math.round(1.6 / DT); i++) {
+    stepLaunch(ls, st, { fDown: false, allowed: true, dt: DT });
+  }
+  assert.equal(ls.wake, 0, `Wake should return to exactly 0 over 3 s after landing, got ${ls.wake}`);
+});

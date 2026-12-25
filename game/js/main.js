@@ -31,7 +31,7 @@ import { PROPOSALS, OPEN } from './open.js';
 import { loadSave, writeSave } from './save.js';
 import {
   unlockAudio, setMuted, updateSoundscape,
-  playLowBell, playCityBell, playBark, playStrike, playHammer, playLandingThud,
+  playLowBell, playCityBell, playBreakBell, playBark, playStrike, playHammer, playLandingThud,
 } from './sound.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -841,7 +841,7 @@ requestAnimationFrame(tick);
         swapMode(player);
       }
       if (launchRes.bellNow) {
-        playCityBell(1.0);
+        playBreakBell();
       }
       if (launchRes.launchNow) {
         rules.launchCount = launch.launchCount;

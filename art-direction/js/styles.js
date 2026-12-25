@@ -42,6 +42,13 @@ export const STYLES = [
   },
 ];
 
+// Three-Block Print after dark and in a storm: the same models, less light, and a different job for the slate block
+const print = STYLES.find(s => s.id === 'woodcut');
+export const MOODS = {
+  night: { ...print, name: 'Night', mood: [1, 0], sky: { ...print.sky, top: '#000000', mid: '#000000', hor: '#000000', sunSize: 0, stars: 1 }, light: { ...print.light, sunI: .34, hemi: .10, warm: 26, fog: [400, 900] }, inside: { sunI: .3, hemi: .12 } },
+  storm: { ...print, name: 'Storm', mood: [0, 1], sky: { ...print.sky, sunSize: 0 }, light: { ...print.light, sunI: .42, hemi: .16, warm: 16, fog: [400, 900] }, inside: { sunI: .3, hemi: .12 } },
+};
+
 let env; // a photographer's softbox room, for the tin to reflect
 export function setup(renderer) {
   const s = new THREE.Scene(), q = (c, i, w, h, p) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: 2 })); m.position.set(...p); m.lookAt(0, 0, 0); s.add(m); };
@@ -57,7 +64,7 @@ function bump() { // wind-carved snow
   grain = new THREE.DataTexture(d, n, n); grain.wrapS = grain.wrapT = THREE.RepeatWrapping; grain.magFilter = THREE.LinearFilter; grain.minFilter = THREE.LinearMipmapLinearFilter; grain.generateMipmaps = true; grain.needsUpdate = true; return grain;
 }
 
-for (const s of STYLES) {
+for (const s of [...STYLES, ...Object.values(MOODS)]) {
   const cols = {}, mats = {};
   s.colour = k => cols[k] ||= (() => { const v = s.pal[k] ?? (console.warn('no colour for', k), '#ff00ff'); return Array.isArray(v) ? new THREE.Color(v[0]).multiplyScalar(v[1]) : new THREE.Color(v); })();
   s.material = cls => mats[cls] ||= (() => {
@@ -75,7 +82,7 @@ for (const s of STYLES) {
 
 // ---------- the finishing pass ----------
 const COMMON = /* glsl */`
-varying vec2 vUv; uniform sampler2D tC, tB, tE; uniform vec2 res; uniform float time, inside; uniform vec3 sunUv;
+varying vec2 vUv; uniform sampler2D tC, tB, tE; uniform vec2 res; uniform float time, inside; uniform vec3 sunUv; uniform vec2 mood; uniform float lines;
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y); }
 vec3 film(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
@@ -109,23 +116,37 @@ const FINISH = {
     float D(vec2 u){ return texture2D(tE,u).b; } vec2 N(vec2 u){ return texture2D(tE,u).rg*2.-1.; } float A(vec2 u){ return texture2D(tE,u).a; }
     void main(){
       float S=res.y/520.; vec2 p=vUv*res/max(S,.62), px=max(S,.62)*.95/res; vec4 e=texture2D(tE,vUv);
-      vec3 c=film(texture2D(tC,vUv).rgb*.9); float red=smoothstep(.16,.42,c.r-max(c.g,c.b)); float L=srgb(vec3(red>.5?c.r*.72:lum(c))).r;
-      float wob=(vn(p*.035)-.5)*7.+(vn(p*.2)-.5)*1.2, line, sp=5.2;
+      vec3 raw=texture2D(tC,vUv).rgb, c=film(raw*.9); float dim=min(mood.x+mood.y,1.);
+      float red=mix(smoothstep(.16,.42,c.r-max(c.g,c.b)),smoothstep(.45,.7,1.-max(raw.g,raw.b)/max(raw.r,.004))*step(.004,raw.r),dim); float L=srgb(vec3(red>.5?c.r*.72:lum(c))).r;
+      float wob=(vn(p*.035)-.5)*6.+(vn(p*.2)-.5)*.6, line, sp=6.4, far=e.a*smoothstep(5.5,6.7,e.b*9.5); // far: 0 up to about 45 m, 1 past 100 m
       if(e.a<.5){ vec2 q=(vUv-sunUv.xy)*vec2(res.x/res.y,1.); float r=length(q), a=atan(q.y,q.x);
         if(sunUv.z>.5){ float n=72.; line=abs(fract(a/6.28318*n+wob*.03)-.5)*2.; L=mix(1.,.36,smoothstep(.12,1.05,r)); if(r<.105) L=1.; }
         else { line=abs(fract((p.y+wob)/sp)-.5)*2.; }
       } else { vec2 n=e.rg*2.-1.; float w=n.y*26.+n.x*13.; line=abs(fract((p.y+p.x*.34*sign(n.x+.02)+w+wob*.6)/sp)-.5)*2.; }
-      float ink=1.-smoothstep(-.13,.13,line-(1.-smoothstep(.10,.80,L))*1.12);
-      ink=max(ink,1.-smoothstep(.12,.17,L)); ink*=1.-smoothstep(.74,.80,L);
+      float hi=e.a<.5?.80:mix(.56,.27,dim); // carved lines stay in the shadows; light tones print clean
+      float ink=1.-smoothstep(-.13,.13,line-(1.-smoothstep(.10,hi,L))*1.05);
+      ink*=lines; ink=max(ink,1.-smoothstep(mix(.13,.09,dim),mix(.18,.14,dim),L)); ink*=1.-smoothstep(hi-.07,hi,L); ink*=1.-far;
       float d0=D(vUv), g=0.,k=0.; vec2 n0=N(vUv);
       for(int i=0;i<4;i++){ vec2 o=i==0?vec2(1,0):i==1?vec2(-1,0):i==2?vec2(0,1):vec2(0,-1); vec2 u=vUv+o*px; g=max(g,abs(D(u)-d0)); k=max(k,length(N(u)-n0)); g=max(g,abs(A(u)-e.a)*.5); }
-      float edge=max(smoothstep(.012,.022,g),smoothstep(.95,1.3,k)); 
+      float edge=max(smoothstep(.012,.022,g),smoothstep(.95,1.3,k)*(1.-far)); 
       vec2 slip=vec2(2.2,-1.6)*S/res; vec3 c2=film(texture2D(tC,vUv+slip).rgb*.9); float r2=smoothstep(.16,.42,c2.r-max(c2.g,c2.b)), L2=srgb(vec3(lum(c2))).r, a2=A(vUv+slip);
       vec3 paper=vec3(.945,.905,.815)*(.965+.05*vn(vUv*res*.4)); float grainy=smoothstep(.16,.34,vn(p*vec2(.05,.55))+.28*vn(p*.9));
       float blue=(a2<.5?smoothstep(.95,.35,L):smoothstep(.66,.58,L2))*(1.-r2)*(.80+.2*grainy);
       vec3 o=mix(paper,paper*vec3(.55,.70,.74),blue); o=mix(o,vec3(.76,.145,.10)*(.94+.1*grainy),r2*(.9+.1*grainy));
-      float carve=edge*step(L,.2)*(1.-red); ink=max(ink*(1.-carve),edge*(1.-carve)); ink*=.86+.14*grainy;
-      o=mix(o,vec3(.075,.065,.07),ink);
+      // distance: two flat slates and a soft outline, no lines at all
+      o=mix(o,paper*vec3(.34,.47,.52),far*(1.-red)*(1.-smoothstep(.24,.30,L)));
+      float carve=edge*step(L,.2)*(1.-red)*(1.-far); ink=max(ink*(1.-carve),edge*(1.-carve)); ink*=.86+.14*grainy;
+      o=mix(o,mix(vec3(.075,.065,.07),vec3(.20,.29,.33),far),ink);
+      if(dim>0.) { // night and storm: the slate block covers the whole sheet, and only lamplight is bare paper
+        float z=exp2(e.b*9.5)-1., lamp=smoothstep(.50,.66,L)*(1.-red), dark=1.-smoothstep(.15,.24,L);
+        vec3 base=paper*mix(vec3(.37,.50,.55),vec3(.70,.79,.80),mood.y), deep=paper*mix(vec3(.15,.22,.26),vec3(.40,.52,.56),mood.y), black=vec3(.075,.065,.07);
+        float fade=e.a*mix(smoothstep(45.,100.,z),smoothstep(14.,44.,z),mood.y), gone=mood.y*max(1.-e.a,smoothstep(42.,95.,z));
+        vec3 q=mix(base,mix(black,deep,fade),dark); q=mix(q,mix(black,deep,fade),max(ink*(1.-dark),edge*(1.-dark))*(1.-lamp*.85)); q=mix(q,base,edge*dark*(1.-fade));
+        q=mix(q,mix(vec3(.60,.10,.075),vec3(.76,.145,.10),smoothstep(.1,.4,L)),red*(1.-edge*.9)); q=mix(q,base,gone); q=mix(q,paper,lamp);
+        if(e.a<.5&&mood.x>.5) q=mix(black,paper,smoothstep(.45,.7,L));
+        float gust=smoothstep(.70,.78,vn(mat2(.94,.34,-.34,.94)*p*vec2(.011,.30)+vec2(-time*2.2,time*.7))); q=mix(q,paper,gust*mood.y*.8*(1.-inside*step(z,12.)*e.a));
+        o=q*(.95+.05*grainy);
+      }
       vec2 b=min(vUv,1.-vUv)*res; float m=min(res.x,res.y)*.03,d=min(b.x,b.y)+(vn(vUv*res*.05)-.5)*m*.3; o=mix(paper,o,smoothstep(m-1.,m+.5,d));
       gl_FragColor=vec4(o,1.);
     }`,
@@ -169,9 +190,9 @@ export class Painter {
       const n = style.id === 'gilded' ? 3 : 2;
       for (let i = 0; i < n; i++) { d.t.value = T.a.texture; d.d.value.set(0, k * (1 + i) * 4 / h * (h / 900 + .45)); this.pass(blurM, T.b); d.t.value = T.b.texture; d.d.value.set(k * (1 + i) * 4 / w * (h / 900 + .45), 0); this.pass(blurM, T.a); }
     }
-    const f = this.fin[style.id] ||= new THREE.ShaderMaterial({ vertexShader: quadV, fragmentShader: COMMON + FINISH[style.id], depthTest: false, depthWrite: false, uniforms: { tC: { value: null }, tB: { value: null }, tE: { value: null }, res: { value: new THREE.Vector2() }, time: { value: 0 }, inside: { value: 0 }, sunUv: { value: new THREE.Vector3() } } });
-    f.uniforms.tC.value = T.c.texture; f.uniforms.tB.value = T.a.texture; f.uniforms.tE.value = T.e.texture; f.uniforms.res.value.set(w, h); f.uniforms.time.value = t % 60; f.uniforms.inside.value = world.inside ? 1 : 0;
-    const s = world.sunDir.clone().multiplyScalar(500).add(cam.position).project(cam); f.uniforms.sunUv.value.set(s.x * .5 + .5, s.y * .5 + .5, s.z < 1 ? 1 : 0);
+    const f = this.fin[style.id] ||= new THREE.ShaderMaterial({ vertexShader: quadV, fragmentShader: COMMON + FINISH[style.id], depthTest: false, depthWrite: false, uniforms: { tC: { value: null }, tB: { value: null }, tE: { value: null }, res: { value: new THREE.Vector2() }, time: { value: 0 }, inside: { value: 0 }, sunUv: { value: new THREE.Vector3() }, mood: { value: new THREE.Vector2() }, lines: { value: 1 } } });
+    f.uniforms.tC.value = T.c.texture; f.uniforms.tB.value = T.a.texture; f.uniforms.tE.value = T.e.texture; f.uniforms.res.value.set(w, h); f.uniforms.time.value = t % 60; f.uniforms.inside.value = world.inside ? 1 : 0; f.uniforms.lines.value = this.lines ?? 1; f.uniforms.mood.value.set(...(style.mood || [0, 0]));
+    const s = world.sunDir.clone().multiplyScalar(500).add(cam.position).project(cam); f.uniforms.sunUv.value.set(s.x * .5 + .5, s.y * .5 + .5, s.z < 1 && !style.mood ? 1 : 0);
     quad.material = f; r.setRenderTarget(null); const pr = r.getPixelRatio();
     r.setViewport(x / pr, y / pr, w / pr, h / pr); r.setScissor(x / pr, y / pr, w / pr, h / pr); r.setScissorTest(true); r.render(qs, qc); r.setScissorTest(false);
   }

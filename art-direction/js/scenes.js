@@ -28,7 +28,7 @@ function base(style, id) {
     w.aim = p => { sun.target.position.copy(p); sun.position.copy(p).addScaledVector(sun.userData.dir, r * 3); }; w.aim(c);
   };
   w.put = (name, p = [0, 0, 0], ry = 0, s = 1, parent = scene) => { const g = get(name, w.lod).build(style); g.position.set(...p); g.rotation.y = ry; g.scale.setScalar(s); parent.add(g); return g; };
-  w.glow = (p, c, i, d) => { if (!L.warm) return null; const l = new THREE.PointLight(c, i * L.warm / 60, d, 1.7); l.position.set(...p); scene.add(l); return l; };
+  w.glow = (p, c, i, d) => { if (!L.warm) return null; const l = new THREE.PointLight(style.id === 'woodcut' ? '#ffffff' : c, i * L.warm / 60, d, 1.7); l.position.set(...p); scene.add(l); return l; };
   return w;
 }
 

@@ -1,12 +1,50 @@
 # Art direction
 
-**Chosen style: not picked yet.** Suggested: Tinted Postcard for the game, with Three-Block Print for the map, quest pages and loading screens.
+**Chosen style: Three-Block Print.** The owner picked it on 25 December 2026. The other three are kept below for reference only. Don't build in them.
 
-Every style below draws the same scenes with the same models, so only the look changes. The rule that matters most is "What it hides": in each style, colour itself gives the place away.
+## Three-Block Print
 
-## The four styles
+![The tundra run by day](art-direction/stills/tundra-woodcut.jpg)
 
-### 1. Tinted Postcard (suggested)
+- **Mood:** black ink, slate and one red, carved line by line. A folk tale you were told too young.
+- **What it hides:** red is printed last, and only on what belongs to Santa. Your scarf is red from the first minute, and your town gets redder as it does well.
+- **How it's made:** the scene is lit in greys, then one filter turns light into flat tones, carved lines and outlines. Slate is printed slightly out of line. The filter is `FINISH.woodcut` in [styles.js](art-direction/js/styles.js).
+
+| Block | Day | Night | Storm |
+|---|---|---|---|
+| Bare paper `#f1e7d0` | snow, sky, faces | only lamplight, windows, stars | wind, lamps, the far distance |
+| Slate | `#95aaa0`, shade | `#597372`, moonlit snow | `#a9b6a6`, snow |
+| Deep slate | `#526c6c`, far shade | `#243336`, far things | `#607874`, things in the snow |
+| Ink `#131112` | shadows, outlines | shadows, outlines | close by only |
+| Red `#c2251a` | Santa's | Santa's, `#991a13` unlit | Santa's |
+
+### After dark
+
+![Your settlement at night](art-direction/stills/settlement-night.jpg)
+
+Slate covers the whole sheet, and only lamplight is left as bare paper. The brightest thing in any night picture is whoever can afford the lamps.
+
+### In a storm
+
+![Above the clouds in a storm](art-direction/stills/clouds-storm.jpg)
+
+The wind is carved across everything. The world turns to flat slate, then to blank paper about 95 metres out. You steer from lamp to lamp.
+
+### Keeping it easy on the eyes
+
+The danger with this style is that it's striking for ten minutes and tiring for ten hours. So:
+
+1. **Lines stay in the shadows, close by.** They fade out between 45 and 100 metres. Open snow is clean paper.
+2. **The distance is flat:** two slates and an outline, in big simple shapes.
+3. **Faces are never hatched.** They print as bare paper with a few ink marks.
+4. **The path is the lightest thing on the ground,** and lamps mark it by night and in storms.
+5. **One dark mass at a time,** with quiet, nearly empty stretches between busy places.
+6. **A player can soften the lines or turn them off** (`painter.lines`, from 1 down to 0).
+7. **Red is never a warning or a button,** and never the only sign of anything. At night it's as dark as the slate, so it keeps its ink outline.
+
+## The styles that weren't chosen
+
+### Tinted Postcard
 
 ![Tundra run in Tinted Postcard](art-direction/stills/tundra-postcard.jpg)
 
@@ -17,7 +55,7 @@ Every style below draws the same scenes with the same models, so only the look c
 - **What it risks:** it's so pretty that the dark can go unnoticed. Night, storms and caves need their own faded, underexposed version.
 - **Why it suits Antigravity:** the filter sits over everything, so models made at different times still look like one set.
 
-### 2. Gilded Frost
+### Gilded Frost
 
 ![Your settlement in Gilded Frost](art-direction/stills/settlement-gilded.jpg)
 
@@ -27,17 +65,7 @@ Every style below draws the same scenes with the same models, so only the look c
 - **Palette:** snow `#ccd3e8`, shadow `#8a96c4`, night `#080b22`, lamp `#ffb648`, Santa's red `#a81f30`
 - **What it risks:** it's the most familiar look here, and blue on blue can hide the path.
 
-### 3. Three-Block Print
-
-![Santa in Three-Block Print](art-direction/stills/santa-woodcut.jpg)
-
-- **Mood:** black ink, slate and one red, carved line by line. A folk tale you were told too young.
-- **What it hides:** red is printed last, and only on what belongs to Santa. Your scarf is red from the first minute.
-- **How it's made:** the scene is lit in greys, then a filter turns brightness into carved lines that bend around each shape. Slate and red are separate flat layers, printed slightly out of line.
-- **Palette:** paper `#f1e7d0`, slate `#849fa3`, red `#c2251a`, ink `#131112`
-- **What it risks:** striking for ten minutes, tiring for ten hours. Small faces and distant paths get lost.
-
-### 4. Wind-Up Tin
+### Wind-Up Tin
 
 ![Above the clouds in Wind-Up Tin](art-direction/stills/clouds-tin.jpg)
 

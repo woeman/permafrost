@@ -59,13 +59,13 @@ dl{margin:0;display:grid;gap:10px}dt{font-weight:600}dd{margin:0;max-width:60ch}
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
-<header class="band"><h1>Permafrost, drawn four ways</h1><p>Same tundra, same sky, same Santa. Only the style changes, so pick with your eyes. Everything here is live 3D made in code.</p></header>
+<header class="band"><h1>Permafrost, in Three-Block Print</h1><p>Black ink, slate, and one red that belongs to Santa. Try it by day, by night and in a storm. The three styles that weren’t chosen are still here to compare.</p></header>
 
-<section class="stage" aria-label="The four styles, live">
+<section class="stage" aria-label="The chosen style, live">
   <div class="bar" id="scenes"></div>
   <div class="view" id="view"><div class="tiles" id="tiles"></div><canvas id="c" aria-label="Live 3D view of the chosen scene"></canvas><div class="tags" id="tags"></div><div id="load"></div></div>
   <div class="bar" id="styles"></div>
-  <div class="bar"><button id="closer" aria-pressed="false">Look closer</button><span id="town" style="display:contents" hidden><button id="less" aria-label="Take away the last building">Take away</button><button id="more">Build next</button></span><button id="pause">Pause</button></div>
+  <div class="bar"><span id="mood" style="display:contents"></span><button id="closer" aria-pressed="false">Look closer</button><span id="town" style="display:contents" hidden><button id="less" aria-label="Take away the last building">Take away</button><button id="more">Build next</button></span><button id="pause">Pause</button></div>
   <div id="say"><p id="line"></p></div>
 </section>
 
@@ -91,29 +91,31 @@ dl{margin:0;display:grid;gap:10px}dt{font-weight:600}dd{margin:0;max-width:60ch}
 
 <script type="module">
 import { THREE, clamp } from './js/kit.js';
-import { STYLES, Painter, setup } from './js/styles.js';
+import { STYLES, MOODS, Painter, setup } from './js/styles.js';
 import { SCENES, BUILDS, MAKE, shoot } from './js/scenes.js';
 const $ = i => document.getElementById(i);
 const INFO = {
-  postcard: { mood: 'A hand-coloured photograph from 1908. Endless clean morning light, and a whole city that believes in its own brochure.', rule: 'The colour was painted on afterwards. Workers, camps and chimneys were left grey, because nobody was paid to colour them in.', risk: 'So pretty that the dark can go unnoticed. Night, storms and caves need their own faded, underexposed version.', sw: ['snow', 'ice', 'roof', 'gold', 'red', 'worker'], pick: 1 },
+  postcard: { mood: 'A hand-coloured photograph from 1908. Endless clean morning light, and a whole city that believes in its own brochure.', rule: 'The colour was painted on afterwards. Workers, camps and chimneys were left grey, because nobody was paid to colour them in.', risk: 'So pretty that the dark can go unnoticed. Night, storms and caves need their own faded, underexposed version.', sw: ['snow', 'ice', 'roof', 'gold', 'red', 'worker'] },
   gilded: { mood: 'Faceted figures under an aurora, like a Christmas card left out in the dark. The nearest of the four to an old-school RPG.', rule: 'Gold light only exists where someone is paying for it. Walk away from the money and you walk into the blue.', risk: 'The most familiar look here, and blue on blue can hide the path. Your lanterns have to do real work.', sw: ['snow', 'ice', 'iron', 'roof', 'lamp', 'red'] },
-  woodcut: { mood: 'Black ink, slate and one red, carved line by line. A folk tale you were told too young.', rule: 'Red is printed last, and only on what belongs to Santa. Count how much of your own settlement is red by the end.', risk: 'Striking for ten minutes, tiring for ten hours. Small faces and far-off paths get lost in the lines.', sw: ['#f1e7d0', '#849fa3', '#c2251a', '#131112'] },
+  woodcut: { mood: 'Black ink, slate and one red, carved line by line. A folk tale you were told too young.', rule: 'Red is printed last, and only on what belongs to Santa. Count how much of your own settlement is red by the end.', risk: 'Carved lines tire the eyes, so they stay in the shadows, within about 45 metres. Snow, faces and paths print clean, and the distance is flat slate.', sw: ['#f1e7d0', '#95aaa0', '#597372', '#c2251a', '#131112'], pick: 1 },
   tin: { mood: 'A shop window of printed tin toys, glossy and loud, with a painted sun. The funniest one, until you see the backs.', rule: 'Everyone has a wind-up key between their shoulders: huskies, neighbours, workers, you. He hasn’t.', risk: 'Reads as a toy ad, so sadness has to come from the story. Shiny surfaces cost the most on a phone.', sw: ['red', 'wall', 'coat', 'ice', 'pine', 'gold'] },
 };
-const order = ['postcard', 'gilded', 'woodcut', 'tin'].map(i => STYLES.find(s => s.id === i));
-$('looks').innerHTML = order.map(s => { const o = INFO[s.id], hex = k => k[0] === '#' ? k : [s.pal[k]].flat()[0]; return `<section class="band"><div class="in look" id="look-${s.id}"><div class="pics">${['santa', 'tundra', 'clouds'].map((c, i) => `<img src="stills/${c}-${s.id}.jpg" width="1100" height="688" loading="lazy" alt="${SCENES.find(x => x.id === c).name} in ${s.name}">`).join('')}</div><div class="txt">${o.pick ? '<div class="pick">The one I’d build</div>' : ''}<h3>${s.name}</h3><p>${o.mood}</p><div class="sw" role="img" aria-label="Palette of ${s.name}">${o.sw.map(k => `<i style="background:${hex(k)}"></i>`).join('')}</div><dl><div><dt>What it hides</dt><dd>${o.rule}</dd></div><div><dt>What it risks</dt><dd>${o.risk}</dd></div>${o.pick ? '<div><dt>Why this one</dt><dd>The style is one filter over the finished picture, so mismatched models from Antigravity still look like one hand made them. I’d keep Three-Block Print for the map, quest pages and loading screens.</dd></div>' : ''}</dl><div><button data-see="${s.id}">See it live</button></div></div></div></section>`; }).join('');
+const order = ['woodcut', 'postcard', 'gilded', 'tin'].map(i => STYLES.find(s => s.id === i));
+$('looks').innerHTML = order.map(s => { const o = INFO[s.id], hex = k => k[0] === '#' ? k : [s.pal[k]].flat()[0]; return `<section class="band"><div class="in look" id="look-${s.id}"><div class="pics">${(o.pick ? ['santa', 'tundra-night', 'clouds-storm'] : ['santa', 'tundra', 'clouds']).map(c => { const [a, m] = c.split('-'); return `<img src="stills/${a}-${m || s.id}.jpg" width="1100" height="688" loading="lazy" alt="${SCENES.find(x => x.id === a).name} in ${s.name}${m ? ', ' + m : ''}">`; }).join('')}</div><div class="txt">${o.pick ? '<div class="pick">Chosen</div>' : ''}<h3>${s.name}</h3><p>${o.mood}</p><div class="sw" role="img" aria-label="Palette of ${s.name}">${o.sw.map(k => `<i style="background:${hex(k)}"></i>`).join('')}</div><dl><div><dt>What it hides</dt><dd>${o.rule}</dd></div><div><dt>What it risks</dt><dd>${o.risk}</dd></div>${o.pick ? '<div><dt>After dark</dt><dd>Slate covers the whole sheet, and only lamplight is left as bare paper. The money is always the brightest thing in the picture.</dd></div><div><dt>In a storm</dt><dd>The wind is carved across everything, and the world fades to blank paper about 95 metres out. You steer by the next lamp.</dd></div>' : ''}</dl><div><button data-see="${s.id}">See it live</button></div></div></div></section>`; }).join('');
 
-const st = { scene: 0, style: -1, tell: 0, want: 0, built: 1, auto: true, play: !matchMedia('(prefers-reduced-motion: reduce)').matches, user: { yaw: 0, pitch: 0, zoom: 1 } };
+const st = { scene: 0, style: 0, mood: 0, tell: 0, want: 0, built: 1, auto: true, play: !matchMedia('(prefers-reduced-motion: reduce)').matches, user: { yaw: 0, pitch: 0, zoom: 1 } };
 const btn = (t, f, p) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; if (p) b.setAttribute('aria-pressed', 'false'); return b; };
 SCENES.forEach((s, i) => $('scenes').append(btn(s.name, () => go(i), 1)));
 $('styles').append(btn('All four', () => pick(-1), 1), ...order.map((s, i) => btn(s.name, () => pick(i), 1)));
 $('tags').append(...order.map((s, i) => btn(s.name, () => pick(i))));
+const WHEN = [['Day', 'woodcut'], ['Night', 'night'], ['Storm', 'storm']]; $('mood').append(...WHEN.map(([n], i) => btn(n, () => { st.mood = i; refresh(); kick(); }, 1)));
+const mark = s => s.id === 'woodcut' ? WHEN[st.mood][1] : s.id, skin = s => MOODS[mark(s)] || s; // the print has three kinds of weather
 const press = (box, n) => [...box.children].forEach((b, i) => b.setAttribute('aria-pressed', i === n));
 function refresh() {
-  press($('scenes'), st.scene); press($('styles'), st.style + 1); $('closer').setAttribute('aria-pressed', !!st.want); $('pause').textContent = st.play ? 'Pause' : 'Play';
+  press($('scenes'), st.scene); press($('styles'), st.style + 1); press($('mood'), st.mood); $('mood').style.display = st.style > 0 ? 'none' : 'contents'; $('closer').setAttribute('aria-pressed', !!st.want); $('pause').textContent = st.play ? 'Pause' : 'Play';
   const town = SCENES[st.scene].id === 'settlement'; $('town').hidden = !town; $('town').style.display = town ? 'contents' : 'none';
   const one = st.style >= 0; $('tags').className = 'tags' + (one ? ' one' : ''); $('tiles').className = 'tiles' + (one ? ' one' : '');
-  $('tiles').innerHTML = (one ? [order[st.style]] : order).map(s => `<i style="background-image:url(stills/${SCENES[st.scene].id}-${s.id}.jpg)"></i>`).join('');
+  $('tiles').innerHTML = (one ? [order[st.style]] : order).map(s => `<i style="background-image:url(stills/${SCENES[st.scene].id}-${mark(s)}.jpg)"></i>`).join('');
   say();
 }
 function say() {
@@ -158,12 +160,12 @@ function frame(now) {
   for (const k of held) { const m = MOVE[k]; if (m) { st.user.yaw += m[0] * dt; st.user.pitch += m[1] * dt; } else st.user.zoom = clamp(st.user.zoom * (1 + (k === 'o' ? 1 : -1) * dt * .9), .45, 1.9); dirty = 8; }
   if (!st.play && dirty <= 0) return; dirty--; if (st.play) t += dt; st.tell += clamp(st.want - st.tell, -dt * .8, dt * .8); if (st.tell !== st.want) dirty = 8;
   const sc = SCENES[st.scene]; if (sc.id === 'settlement' && st.auto && st.play) { grow += dt; if (grow > 1.9) { grow = 0; if (st.built < 9) st.built++; say(); } }
-  const list = st.style < 0 ? order : [order[st.style]], need = list.find(s => !worlds[sc.id + s.id]);
-  if (need) { worlds[sc.id + need.id] = MAKE[sc.id](need); const n = list.filter(s => worlds[sc.id + s.id]).length; $('load').style.width = n === list.length ? 0 : n / list.length * 100 + '%'; for (const k in worlds) if (!k.startsWith(sc.id)) { const m = worlds[k].sun.shadow; m.map?.dispose(); m.map = null; } shown.clear(); cv.style.opacity = 0; dirty = 12; return; }
-  size(); const key = sc.id + st.style; if (size.k !== key) { size.k = key; shown.clear(); cv.style.opacity = 0; }
+  const list = st.style < 0 ? order : [order[st.style]], need = list.find(s => !worlds[sc.id + mark(s)]);
+  if (need) { worlds[sc.id + mark(need)] = MAKE[sc.id](skin(need)); const n = list.filter(s => worlds[sc.id + mark(s)]).length; $('load').style.width = n === list.length ? 0 : n / list.length * 100 + '%'; for (const k in worlds) if (!k.startsWith(sc.id)) { const m = worlds[k].sun.shadow; m.map?.dispose(); m.map = null; } shown.clear(); cv.style.opacity = 0; dirty = 12; return; }
+  size(); const key = sc.id + st.style + st.mood; if (size.k !== key) { size.k = key; shown.clear(); cv.style.opacity = 0; }
   const n = list.length, per = n === 1 ? 1 : slow > 1 ? 1 : 2;
   for (let i = 0; i < per; i++) {
-    const j = turn++ % n, s = list[j], w = worlds[sc.id + s.id], tw = n > 1 ? W / 2 : W, th = n > 1 ? H / 2 : H;
+    const j = turn++ % n, s = skin(list[j]), w = worlds[sc.id + mark(s)], tw = n > 1 ? W / 2 : W, th = n > 1 ? H / 2 : H;
     w.update(t, st); w.camera.aspect = tw / th; shoot(w, t, st.user, st.tell); painter.draw(w, s, [n > 1 ? (j % 2) * tw : 0, n > 1 ? (j < 2 ? th : 0) : 0, tw, th], t); shown.add(j);
   }
   if (shown.size === n) cv.style.opacity = 1;

@@ -6,26 +6,28 @@ Billionaires have dug bunkers at the North Pole to get away from everyone else, 
 
 You roam the tundra on a very fast husky sleigh or on skis, fly above the clouds behind reindeer, and build a settlement of your own. Sooner or later you notice what it runs on. The game's one idea is that power and exploitation follow you wherever you flee, especially when you're the one doing well.
 
-![Santa at his window, in the Tinted Postcard style](art-direction/stills/santa-postcard.jpg)
+![Santa at his window, in Three-Block Print](art-direction/stills/santa-woodcut.jpg)
 
 ## Where things are
 
 | Open this | For |
 |---|---|
 | [HOW-TO.md](HOW-TO.md) | Step-by-step instructions for the owner, with links |
-| [ART-DIRECTION.md](ART-DIRECTION.md) | The four styles, the rules they share, and Santa |
+| [ART-DIRECTION.md](ART-DIRECTION.md) | The chosen look, Three-Block Print, its rules, and Santa |
 | [AGENTS.md](AGENTS.md) | Rules for Antigravity and any other AI that works here |
+| [prompts/01-first-playable.md](prompts/01-first-playable.md) | The job for Antigravity, in eight milestones |
 | [art-direction/](art-direction/) | The live 3D style page, its code, and stills |
 
 ## Where it's up to
 
 - [x] Four art styles, drawn with the same scenes
-- [ ] Pick a style
+- [x] Pick a style: Three-Block Print
 - [ ] Talk through the open questions at the end of [ART-DIRECTION.md](ART-DIRECTION.md#still-open)
+- [x] Write Antigravity's first prompt
+- [ ] Antigravity builds the [first playable](prompts/01-first-playable.md), milestone by milestone
 - [ ] Write the full spec (`SPEC.md`)
-- [ ] Antigravity starts building
 
-There is no game yet, only the art direction.
+There is no game on `main` yet, only the art direction and the prompt. The game grows on the branch `gemini/first-playable`.
 
 ## Run the style page
 

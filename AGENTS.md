@@ -4,8 +4,10 @@ Read [README.md](README.md) and [ART-DIRECTION.md](ART-DIRECTION.md) before you 
 
 ## Is it time to build?
 
-- If `SPEC.md` doesn't exist, **don't start the game**. Do only the job in the prompt you were given.
-- If ART-DIRECTION.md says "Chosen style: not picked yet", ask which style to use. Don't choose one.
+- The current job is [prompts/01-first-playable.md](prompts/01-first-playable.md). Do that, or the job the owner gives you, and nothing beyond it.
+- The style is **Three-Block Print**. Don't build in any other style, and don't mix them.
+- `SPEC.md` doesn't exist yet. The open questions at the end of ART-DIRECTION.md are the owner's. Don't answer them.
+- If a prompt names its own folders, the prompt wins over the table below.
 
 ## Push your work, and never merge
 
@@ -38,7 +40,7 @@ One version of each file. A new model, render or picture overwrites the old one,
   - `kit.js`: smooth blended solids, curved roofs, lathes, one mesh per material
   - `models.js`: huskies, reindeer, sleighs, skier, Santa, cabins, pines, camp sheds
   - `scenes.js`: rolling snow that never ends, the ICE WALL, snow spray, dog and reindeer gaits
-  - `styles.js`: the four finishing filters, skies and palettes
+  - `styles.js`: the finishing filters, skies and palettes. `MOODS` holds the print's night and storm
 
 ## How it must play
 

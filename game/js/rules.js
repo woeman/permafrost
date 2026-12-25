@@ -258,6 +258,17 @@ export function eatItem(rules, itemId) {
   return true;
 }
 
+// Put items down from the pack (Part 1): no mix of items may ever block every building!
+export function dropItem(rules, itemId, count = 1) {
+  const have = countItem(rules, itemId);
+  const qty = Math.min(have, Math.max(1, Math.floor(count)));
+  if (qty <= 0) return 0;
+  const rem = have - qty;
+  if (rem <= 0) delete rules.pack[itemId];
+  else rules.pack[itemId] = rem;
+  return qty;
+}
+
 // Perform a gathering or crafting action with a timing/place quality result (clean = true/false).
 // Each action takes 3-5 seconds in-game and awards ~25 XP (clean timing gives ~28-30, miss gives ~18).
 export function performGather(rules, kind, clean = true) {
@@ -299,21 +310,55 @@ export function performGather(rules, kind, clean = true) {
   return { ok: false, reason: 'Unknown trade.' };
 }
 
-// Neighbour trade exchange: if player brings what the neighbour asked for, trade for rope or coal.
+// Neighbour trade: ALWAYS asks before taking anything (Part 1). Player may accept or decline!
+export function canTradeNeighbour(rules, neighbour) {
+  const w = neighbour?.wants;
+  return !!(w && hasCost(rules, { [w.item]: w.count }));
+}
+
+export function executeNeighbourTrade(rules, neighbour) {
+  const w = neighbour?.wants;
+  if (!w || !hasCost(rules, { [w.item]: w.count })) {
+    return { ok: false, kind: 'missing', line: neighbour?.greet || '' };
+  }
+  spendCost(rules, { [w.item]: w.count });
+  const g = neighbour.gives;
+  const added = addItem(rules, g.item, g.count);
+  rules.helpedNeighbours.add(neighbour.id);
+  return { ok: true, kind: 'traded', line: neighbour.thanks, gave: { ...g, added } };
+}
+
 export function interactNeighbour(rules, neighbour) {
   const already = rules.helpedNeighbours.has(neighbour.id);
-  const w = neighbour.wants;
-  if (w && hasCost(rules, { [w.item]: w.count })) {
-    spendCost(rules, { [w.item]: w.count });
-    const g = neighbour.gives;
-    addItem(rules, g.item, g.count);
-    rules.helpedNeighbours.add(neighbour.id);
-    return { kind: 'traded', line: neighbour.thanks, gave: g };
+  if (canTradeNeighbour(rules, neighbour)) {
+    return {
+      kind: 'offer',
+      line: neighbour.tradeOffer || neighbour.greet,
+      wants: neighbour.wants,
+      gives: neighbour.gives,
+    };
   }
   if (noticingLevel(rules) >= 1 && neighbour.noticingLine && already) {
     return { kind: 'noticing', line: neighbour.noticingLine };
   }
   return { kind: already ? 'after' : 'greet', line: already ? neighbour.after : neighbour.greet };
+}
+
+// Pure priority check (Part 1): work stations come before neighbours!
+export function resolveWorkOrNeighbour(x, z, stations, neighbours, talkRadius = 5.0) {
+  let bestSt = null, bestStD = 1e9;
+  for (const st of stations) {
+    const d = Math.hypot(x - st.x, z - st.z);
+    if (d < st.r && d < bestStD) { bestStD = d; bestSt = st; }
+  }
+  if (bestSt) return { type: 'station', target: bestSt };
+  let bestN = null, bestND = talkRadius;
+  for (const n of neighbours) {
+    const d = Math.hypot(x - n.x, z - n.z);
+    if (d < bestND) { bestND = d; bestN = n; }
+  }
+  if (bestN) return { type: 'neighbour', target: bestN };
+  return null;
 }
 
 // Award passive Mushing & Skiing XP from real travel (drifts, jumps, fast distance).

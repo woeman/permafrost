@@ -2,8 +2,11 @@
 
 import { THREE, clamp } from '../../art-direction/js/kit.js';
 import { Painter, setup } from '../../art-direction/js/styles.js';
-import { PLACES, h, runX, VALLEY, CLOUD_DECK } from './land.js';
-import { createSleighState, stepPlayer, swapMode, mountSleigh, callDogs, resetRun, startFlying, landFromFlight, DT } from './travel.js';
+import { PLACES, h, runX, VALLEY, CLOUD_DECK, buildSolidObstacles } from './land.js';
+import {
+  createSleighState, stepPlayer, swapMode, mountSleigh, callDogs, resetRun,
+  startFlying, landFromFlight, restorePlayerFromSave, DT,
+} from './travel.js';
 import { createCameraState, updateCamera } from './camera.js';
 import { createAutoState, startAutoTour, buildPlaceRoute, stepAuto } from './auto.js';
 import { createWorld } from './world.js';
@@ -11,14 +14,17 @@ import { createStrips } from './strips.js';
 import {
   createRulesState, cyclePrintMode, currentPrintMode, cycleTextSize, currentTextSize,
   advanceClock, revealMap,
-  performGather, interactNeighbour, recordTravelProgress, eatItem,
+  performGather, interactNeighbour, executeNeighbourTrade, recordTravelProgress, eatItem, dropItem,
   tradeLevel, addNoticing, packUsed, packCapacity,
   placeSettlementBuilding, nextBuildStep, townLitLamps, campLitLamps, addItem,
   nextResidentErrand, errandStatus, acceptErrand, declineErrand, canCompleteErrand, completeErrand,
   interactWorker, noticingLevel,
 } from './rules.js';
 import { RESIDENTS } from '../content/residents.js';
-import { HALL_TOUR, HALL_SPEEDS, HALL_LANDMARKS, SANTA_CAMP_REPLIES, MAILBOX_CARD, santaMemoryLine } from '../content/talk.js';
+import {
+  HALL_TOUR, HALL_SPEEDS, HALL_LANDMARKS, SANTA_CAMP_REPLIES, MAILBOX_CARD,
+  NEIGHBOUR_TALK_RADIUS, santaMemoryLine,
+} from '../content/talk.js';
 import { TOWN_CENTER } from './town.js';
 import { PROPOSALS, OPEN } from './open.js';
 import { loadSave, writeSave } from './save.js';
@@ -55,7 +61,12 @@ setMuted(rules.soundOn === false);
 
 const world = createWorld(isPhone());
 world.town.syncFromRules(rules);
+let worldObstacles = buildSolidObstacles(rules.settlement.buildings);
 const player = createSleighState(4);
+if (loaded.playerPos) {
+  restorePlayerFromSave(player, loaded.playerPos, worldObstacles);
+  world.prewarmAround(player.x, player.z);
+}
 const camState = createCameraState();
 const auto = createAutoState();
 const strips = createStrips();
@@ -177,6 +188,18 @@ function askSantaAboutCamp() {
 }
 
 function handleActionKey() {
+  if (strips.hasTradeOffer()) {
+    const pending = strips.clearTradeOffer();
+    const res = executeNeighbourTrade(rules, pending.neighbour);
+    if (res.ok) {
+      playStrike(true);
+      strips.showSpeech(pending.neighbour.name, res.line, 5.2, pending.neighbour);
+      persist();
+    } else {
+      strips.hideSpeech();
+    }
+    return;
+  }
   if (strips.hasErrandOffer()) {
     const offer = strips.clearErrandOffer();
     acceptErrand(rules, offer.errand.id);
@@ -254,6 +277,7 @@ function handleActionKey() {
       return;
     }
     world.town.addBuiltVisual(res.building, false);
+    worldObstacles = buildSolidObstacles(rules.settlement.buildings);
     playStrike(true);
     flushLevelUps();
     persist();
@@ -318,14 +342,7 @@ function handleActionKey() {
     return;
   }
 
-  const npc = world.people.nearest(player, 7.5);
-  if (npc && player.speed < 6.0) {
-    const reply = interactNeighbour(rules, npc);
-    strips.showSpeech(npc.name, reply.line, 5.5, npc);
-    persist();
-    return;
-  }
-
+  // Part 1: Work comes first! At a stump, kettle, or carving block, E always does the work.
   const station = strips.findNearbyStation(player);
   if (station && player.speed < 6.5) {
     if (station.kind === 'cooking' && (rules.pack.char || 0) < 1) {
@@ -337,6 +354,18 @@ function handleActionKey() {
       return;
     }
     strips.startGather(station.kind, tradeLevel(rules, station.kind));
+    return;
+  }
+
+  const npc = world.people.nearest(player, NEIGHBOUR_TALK_RADIUS);
+  if (npc && player.speed < 6.0) {
+    const reply = interactNeighbour(rules, npc);
+    if (reply.kind === 'offer') {
+      strips.showTradeOffer(npc, reply);
+    } else {
+      strips.showSpeech(npc.name, reply.line, 5.5, npc);
+    }
+    persist();
     return;
   }
 
@@ -369,7 +398,10 @@ function bindKeyboard() {
 
     if (k === 'escape') {
       e.preventDefault();
-      if (strips.hasErrandOffer()) {
+      if (strips.hasTradeOffer()) {
+        strips.clearTradeOffer();
+        strips.hideSpeech();
+      } else if (strips.hasErrandOffer()) {
         const offer = strips.clearErrandOffer();
         declineErrand(rules, offer.errand.id);
         persist();
@@ -415,13 +447,26 @@ function bindKeyboard() {
     if (strips.isPackOpen()) {
       if (k === 'w' || k === 'arrowup') { e.preventDefault(); strips.movePack(-1, rules); }
       else if (k === 's' || k === 'arrowdown') { e.preventDefault(); strips.movePack(1, rules); }
-      else if (k === 'e' || k === 'enter' || k === ' ') {
+      else if (k === 'x' || k === 'backspace') {
+        e.preventDefault();
+        const id = strips.selectedPackItem(rules);
+        if (id && dropItem(rules, id, 1) > 0) {
+          playStrike(false);
+          persist();
+          strips.setPackOpen(true, rules);
+        }
+      } else if (k === 'e' || k === 'enter' || k === ' ') {
         e.preventDefault();
         const id = strips.selectedPackItem(rules);
         if (id && eatItem(rules, id)) {
           strips.setPackOpen(false);
           strips.showSpeech('Hot Broth', 'Warmth settles in your gloves and the dogs perk up.', 2.8);
           persist();
+        } else if (id && dropItem(rules, id, 1) > 0) {
+          // Non-edible items can always be put down cleanly with E so the pack can never lock you out!
+          playStrike(false);
+          persist();
+          strips.setPackOpen(true, rules);
         }
       }
       return;
@@ -466,15 +511,8 @@ function bindKeyboard() {
     }
     if (k === 'r') {
       e.preventDefault();
-      if (world.town.cursor.active) {
-        world.town.rotateCursor();
-        return;
-      }
-      auto.active = false;
-      resetRun(player);
-      world.prewarmAround(player.x, player.z);
-      camState.initialized = false;
-      strips.hideSpeech();
+      // Part 1: R only turns a building. Long Run restarts from the pause menu only.
+      if (world.town.cursor.active) world.town.rotateCursor();
       return;
     }
     if (k === 'f' && !strips.isMapOpen() && !strips.isPackOpen()) {
@@ -780,7 +818,7 @@ requestAnimationFrame(tick);
         inp = readPlayerInput();
       }
 
-      stepPlayer(player, inp, world.trees, DT);
+      stepPlayer(player, inp, world.trees, DT, worldObstacles);
 
       const dMove = Math.max(0, player.distance - prevDist);
       const justJumped = player.jumpsCleared > prevJumps;
@@ -892,7 +930,7 @@ requestAnimationFrame(tick);
     dt,
   });
 
-  const nearNeighbour = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearest(player, 7.5);
+  const nearNeighbour = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearest(player, NEIGHBOUR_TALK_RADIUS);
   const nearWorker = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearestWorker(player, 7.5);
   const nearBunker = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.nearestBunker(player, 13.5);
   const nearReindeer = !world.activeBunker && !world.inSantaHall && (rules.reindeerArrived || rules.gateUnlocked)

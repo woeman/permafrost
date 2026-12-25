@@ -82,7 +82,26 @@ Every sign from the `ART-DIRECTION.md` table is implemented quietly without any 
 
 ## What's Left
 
-- All 8 first-playable milestones are complete, verified, and pushed to `gemini/first-playable` (not merged).
+- All 8 first-playable milestones are complete. Now executing the **Overnight Build** (Parts 1–15 + Last) on `gemini/first-playable`:
+
+## Overnight Build Progress
+
+- [x] **Part 1. Remove the traps** — Neighbours ask before every trade (declinable via `Esc`), pack items can be put down (`E`/`X` in `Q`), work stations take priority over neighbours (100% of every station's disc works), save restore places player safely on the snow pushed clear of obstacles, `R` only rotates buildings, smooth sliding collisions on bunkers/sheds/buildings with a reserved clear settlement road exit. (`24/24` tests passing including pack-full-of-rope, refused trade, work-spot share, save restore & obstacle sliding; verified in Chrome: `0 errors`).
+- [ ] **Part 2. Space jumps**
+- [ ] **Part 3. A camera that goes where I look**
+- [ ] **Part 4. Hold F**
+- [ ] **Part 5. The build-up**
+- [ ] **Part 6. The colours wake up**
+- [ ] **Part 7. See the wind, ride the wind**
+- [ ] **Part 8. Sound**
+- [ ] **Part 9. Give everyone a face**
+- [ ] **Part 10. Make the phone work**
+- [ ] **Part 11. Let the player see the camp go dark**
+- [ ] **Part 12. Make rewards and errands real**
+- [ ] **Part 13. Fix the words**
+- [ ] **Part 14. Small repairs**
+- [ ] **Part 15. Show it all in watch me play**
+- [ ] **Last. Hold it together**
 
 ## Ideas for the Owner
 

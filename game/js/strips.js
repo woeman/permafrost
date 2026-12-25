@@ -95,6 +95,7 @@ export function createStrips() {
   let gather = null; // { kind, elapsed, duration, sweetCenter, sweetHalf, pos }
 
   let pendingErrandOffer = null; // { resident, errand }
+  let pendingTradeOffer = null;  // { neighbour, offer }
 
   function showSpeech(name, line, secs = 4.2, speakerObj = null, hint = 'E to continue') {
     elSpeechName.textContent = name;
@@ -106,6 +107,7 @@ export function createStrips() {
   }
 
   function showErrandOffer(resident, errand) {
+    pendingTradeOffer = null;
     pendingErrandOffer = { resident, errand };
     showSpeech(resident.name, errand.offer, 999, null, `E accept "${errand.title}" · Esc decline`);
   }
@@ -116,11 +118,32 @@ export function createStrips() {
     return p;
   }
 
+  function showTradeOffer(neighbour, offer) {
+    pendingErrandOffer = null;
+    pendingTradeOffer = { neighbour, offer };
+    const wantName = ITEMS[offer.wants.item]?.name || offer.wants.item;
+    const giveName = ITEMS[offer.gives.item]?.name || offer.gives.item;
+    showSpeech(
+      neighbour.name,
+      offer.line,
+      999,
+      neighbour,
+      `E trade ${offer.wants.count} ${wantName} for ${offer.gives.count} ${giveName} · Esc say no`,
+    );
+  }
+
+  function clearTradeOffer() {
+    const p = pendingTradeOffer;
+    pendingTradeOffer = null;
+    return p;
+  }
+
   function hideSpeech() {
     elSpeech.hidden = true;
     speechTimer = 0;
     speaker = null;
     pendingErrandOffer = null;
+    pendingTradeOffer = null;
   }
 
   function showLevelUp(ev) {
@@ -225,7 +248,7 @@ export function createStrips() {
     } else {
       elPackItems.innerHTML = list.map((it, i) => `
         <button class="pack-row${i === packIndex ? ' selected' : ''}" data-item="${it.id}">
-          <span>${it.name}${it.edible ? ' (E eat)' : ''}</span>
+          <span>${it.name}${it.edible ? ' (E eat · X put down)' : ' (E put down)'}</span>
           <strong>${it.count}</strong>
         </button>`).join('');
     }
@@ -616,12 +639,13 @@ export function createStrips() {
         elAction.textContent = 'E  Hands available';
         elAction.hidden = false;
         elAction.classList.remove('faded');
-      } else if (nearNpc && player.speed < 6.0) {
-        elAction.textContent = `E  Talk to ${nearNpc.name}`;
+      } else if (station && player.speed < 6.5) {
+        // Part 1: Work comes first! At a stump, kettle, or carving block, E always does the work.
+        elAction.textContent = `E  ${station.label}`;
         elAction.hidden = false;
         elAction.classList.remove('faded');
-      } else if (station && player.speed < 6.5) {
-        elAction.textContent = `E  ${station.label}`;
+      } else if (nearNpc && player.speed < 6.0) {
+        elAction.textContent = `E  Talk to ${nearNpc.name}`;
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (curio && player.speed < 9.0) {
@@ -659,6 +683,9 @@ export function createStrips() {
     showErrandOffer,
     clearErrandOffer,
     hasErrandOffer: () => !!pendingErrandOffer,
+    showTradeOffer,
+    clearTradeOffer,
+    hasTradeOffer: () => !!pendingTradeOffer,
     hideSpeech,
     showLevelUp,
     setMenuOpen,

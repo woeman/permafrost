@@ -235,13 +235,78 @@ function syncParkedSleigh(st) {
   st.sleigh.speed = st.speed;
 }
 
+// Restore a saved player position cleanly onto the snow, pushed clear of any solid obstacle (Part 1).
+export function restorePlayerFromSave(st, playerPos, obstacles = []) {
+  if (!playerPos || !Number.isFinite(playerPos.x) || !Number.isFinite(playerPos.z)) return false;
+  const x = clamp(playerPos.x, VALLEY.xMin + 30, VALLEY.xMax - 30);
+  const z = clamp(playerPos.z, VALLEY.zMin + 24, VALLEY.gateZ - 6);
+  const yaw = Number.isFinite(playerPos.yaw) ? playerPos.yaw : 0;
+  const mode = ['sleigh', 'skis', 'foot'].includes(playerPos.mode) ? playerPos.mode : 'sleigh';
+
+  st.mode = mode;
+  st.x = x;
+  st.z = z;
+  st.yaw = yaw;
+  st.dogYaw = yaw;
+  st.vx = 0; st.vy = 0; st.vz = 0; st.speed = 0;
+  st.grounded = true;
+  st.autoCruise = false;
+  st.pitch = 0; st.roll = 0;
+  resolveSolidObstacles(st, obstacles, mode === 'sleigh' ? 1.5 : 0.85);
+  st.y = h(st.x, st.z);
+
+  // Place parked sleigh & dogs cleanly beside or beneath the player on the snow
+  st.sleigh.x = st.x;
+  st.sleigh.z = st.z;
+  st.sleigh.y = st.y;
+  st.sleigh.yaw = st.yaw;
+  st.sleigh.dogYaw = st.yaw;
+  st.sleigh.speed = 0;
+  st.sleigh.calling = false;
+  updateDogsFromAnchor(st, st.sleigh, DT, false);
+  return true;
+}
+
+// Smoothly slide sleigh, skis, or walking player round solid buildings, camp sheds, and bunkers (never sticks!).
+export function resolveSolidObstacles(st, obstacles, pad) {
+  if (!obstacles || !obstacles.length) return false;
+  let hit = false;
+  // Two passes resolve tight pairs cleanly without jitter or snagging
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < obstacles.length; i++) {
+      const ob = obstacles[i];
+      const minD = ob.r + pad;
+      const dx = st.x - ob.x, dz = st.z - ob.z;
+      if (Math.abs(dx) > minD || Math.abs(dz) > minD) continue;
+      const d = Math.hypot(dx, dz);
+      if (d < minD) {
+        hit = true;
+        const nx = d > 0.001 ? dx / d : Math.sin(st.yaw);
+        const nz = d > 0.001 ? dz / d : Math.cos(st.yaw);
+        st.x = ob.x + nx * (minD + 0.02);
+        st.z = ob.z + nz * (minD + 0.02);
+        // Project velocity onto tangent so bumping slides smoothly around the curve without stopping dead
+        const vn = st.vx * nx + st.vz * nz;
+        if (vn < 0) {
+          st.vx -= vn * nx;
+          st.vz -= vn * nz;
+          st.vx *= 0.94;
+          st.vz *= 0.94;
+          st.speed = Math.hypot(st.vx, st.vz);
+        }
+      }
+    }
+  }
+  return hit;
+}
+
 // Unified fixed-step dispatcher (keeps stepSleigh export for Milestone 1 tests).
-export function stepPlayer(st, input, trees = [], dt = DT) {
+export function stepPlayer(st, input, trees = [], dt = DT, obstacles = []) {
   if (st.mode === 'flying') return stepFlying(st, input, dt);
   if (st.mode === 'terrace') return stepTerrace(st, input, dt);
-  if (st.mode === 'sleigh') return stepSleigh(st, input, trees, dt);
-  if (st.mode === 'skis') return stepSkis(st, input, trees, dt);
-  return stepFoot(st, input, trees, dt);
+  if (st.mode === 'sleigh') return stepSleigh(st, input, trees, dt, obstacles);
+  if (st.mode === 'skis') return stepSkis(st, input, trees, dt, obstacles);
+  return stepFoot(st, input, trees, dt, obstacles);
 }
 
 // Launch into reindeer flight (free per OPEN.flyingCost = null).
@@ -395,7 +460,7 @@ export function stepTerrace(st, input, dt = DT) {
 }
 
 // One deterministic fixed-step physics tick for the husky sleigh (dt = 1/60).
-export function stepSleigh(st, input, trees = [], dt = DT) {
+export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
   st.t += dt;
   const steerIn = clamp(input.steer || 0, -1, 1);
   const throttleIn = clamp(input.throttle || 0, -1, 1);
@@ -556,6 +621,7 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
   const prevX = st.x, prevZ = st.z;
   st.x += st.vx * dt;
   st.z += st.vz * dt;
+  resolveSolidObstacles(st, obstacles, 1.45);
   clampValleyBounds(st, true);
 
   st.distance += Math.hypot(st.x - prevX, st.z - prevZ);
@@ -634,7 +700,7 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
 
 // Skis (Section 7): 8 to 32 m/s, driven by slope. Carve A/D, tuck W, plough S, jump Space.
 // Slow herringbone step uphill; quiet, nimble, no lantern, no dogs.
-function stepSkis(st, input, trees, dt) {
+function stepSkis(st, input, trees, dt, obstacles = []) {
   st.t += dt;
   const steerIn = clamp(input.steer || 0, -1, 1);
   const throttleIn = clamp(input.throttle || 0, -1, 1);
@@ -713,6 +779,7 @@ function stepSkis(st, input, trees, dt) {
   const prevX = st.x, prevZ = st.z;
   st.x += st.vx * dt;
   st.z += st.vz * dt;
+  resolveSolidObstacles(st, obstacles, 0.72);
   clampValleyBounds(st, false);
 
   // Soft glide around tree trunks (skis thread tight woods easily!)
@@ -756,7 +823,7 @@ function stepSkis(st, input, trees, dt) {
 }
 
 // On foot (Section 7): Walk 3.2 m/s, Run 5.2 m/s.
-function stepFoot(st, input, trees, dt) {
+function stepFoot(st, input, trees, dt, obstacles = []) {
   st.t += dt;
   const steerIn = clamp(input.steer || 0, -1, 1);
   const throttleIn = clamp(input.throttle || 0, -1, 1);
@@ -797,6 +864,7 @@ function stepFoot(st, input, trees, dt) {
   const prevX = st.x, prevZ = st.z;
   st.x += st.vx * dt;
   st.z += st.vz * dt;
+  resolveSolidObstacles(st, obstacles, 0.65);
   clampValleyBounds(st, false);
   pushOutOfTrees(st, trees, 0.35);
 

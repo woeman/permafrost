@@ -1,4 +1,4 @@
-// Movement physics for Permafrost (Milestone 1: the husky sleigh).
+// Movement physics for Permafrost: husky sleigh, skis (F), walking/running on foot, and calling dogs (C).
 // Fixed 1/60 s step, deterministic seeded hash only, zero Math.random(), pure Node-compatible.
 
 import { clamp, mix, hash } from '../../art-direction/js/kit.js';
@@ -8,7 +8,9 @@ import { DOG_ROSTER, PROPOSALS } from './open.js';
 export const DT = 1 / 60;
 
 // Working tuning values (Section 7):
-// Cruise 16 m/s, full 26 m/s, downhill with burst 38 m/s; ~2.5 s to reach cruise.
+// Sleigh: cruise 16 m/s, full 26 m/s, downhill with burst 38 m/s; ~2.5 s to reach cruise.
+// Skis: 8 to 32 m/s, driven by slope; herringbone step uphill.
+// Foot: walk 3.2 m/s, run 5.2 m/s.
 export const SLEIGH_CFG = {
   cruiseSpeed: 16.0,
   fullSpeed: 26.0,
@@ -29,6 +31,25 @@ export const SLEIGH_CFG = {
   patRangeSpeed: 3.2,
 };
 
+export const SKI_CFG = {
+  minGlide: 8.0,
+  maxSpeed: 32.0,
+  herringboneSpeed: 3.6,
+  gravity: 15.2,
+  airGravity: 13.8,
+  carveRate: 2.35,
+  ploughDecel: 18.0,
+  jumpVel: 6.2,
+};
+
+export const FOOT_CFG = {
+  walkSpeed: 3.2,
+  runSpeed: 5.2,
+  turnRate: 3.4,
+  jumpVel: 5.0,
+  airGravity: 15.0,
+};
+
 export function createSleighState(startZ = 4) {
   const x = runX(startZ);
   const y = h(x, startZ);
@@ -37,9 +58,9 @@ export function createSleighState(startZ = 4) {
   const [, , , gx, gz] = normalAt(x, startZ);
   const fx = Math.sin(yaw), fz = Math.cos(yaw);
   const slope = gx * fx + gz * fz;
-  const initSpeed = 4.5; // Loads straight into lively motion and reaches 16 m/s cruise in ~2.5 s
+  const initSpeed = 4.5;
   return {
-    mode: 'sleigh',
+    mode: 'sleigh', // 'sleigh' | 'skis' | 'foot'
     x, y, z: startZ,
     vx: fx * initSpeed,
     vy: slope * initSpeed,
@@ -60,19 +81,32 @@ export function createSleighState(startZ = 4) {
     burstFuel: 1.0,
     bursting: false,
     braking: false,
+    tucking: false,
+    herringbone: 0,
+    walkCycle: 0,
     stoppedTime: 0,
     tipped: 0,
     tipSide: 1,
     barkTimer: 0,
     patTimer: 0,
     patDogIndex: 0,
-    autoCruise: true,      // huskies trot eagerly at start until player explicitly brakes to a halt
+    autoCruise: true,
     runTime: 0,
     finished: false,
     finishTime: null,
     jumpsCleared: 0,
     distance: 0,
     t: 0,
+    // Parked sleigh location & dog-call homing state when travelling on skis or foot
+    sleigh: {
+      x, y, z: startZ,
+      yaw, dogYaw: yaw,
+      pitch: -Math.atan(slope),
+      roll: 0,
+      speed: 0,
+      calling: false,
+      callTimer: 0,
+    },
     dogs: DOG_ROSTER.map((d, i) => ({
       ...d,
       displayName: PROPOSALS.dogNames ? d.name : `Dog ${i + 1}`,
@@ -91,16 +125,118 @@ export function resetRun(st) {
   return st;
 }
 
-// One deterministic fixed-step physics tick (dt = 1/60).
-// input = { throttle: -1..1, steer: -1..1, brake: bool, burst: bool, pat: bool }
+// F swaps travel mode cleanly:
+// - On sleigh -> steps onto skis (parks sleigh neatly beside you).
+// - On skis -> hops back on sleigh if within 10 m, otherwise steps out onto foot.
+// - On foot -> hops on sleigh if within 8 m, otherwise clips into skis.
+export function swapMode(st) {
+  if (st.tipped > 0) return st.mode;
+  const dSleigh = Math.hypot(st.x - st.sleigh.x, st.z - st.sleigh.z);
+
+  if (st.mode === 'sleigh') {
+    // Park sleigh right where we are, step slightly aside onto skis carrying gentle momentum
+    syncParkedSleigh(st);
+    const rx = Math.cos(st.yaw), rz = -Math.sin(st.yaw);
+    st.mode = 'skis';
+    st.x += rx * 1.5;
+    st.z += rz * 1.5;
+    st.y = h(st.x, st.z);
+    st.vx *= 0.65;
+    st.vz *= 0.65;
+    st.speed = Math.hypot(st.vx, st.vz);
+    st.grounded = true;
+    st.autoCruise = false;
+    st.sleigh.calling = false;
+    st.sleigh.speed = 0;
+    return st.mode;
+  }
+
+  if (st.mode === 'skis') {
+    if (dSleigh <= 10.0) {
+      mountSleigh(st);
+    } else {
+      st.mode = 'foot';
+      st.vx *= 0.3;
+      st.vz *= 0.3;
+      st.speed = Math.hypot(st.vx, st.vz);
+      st.grounded = true;
+      st.roll = 0;
+      st.pitch = 0;
+    }
+    return st.mode;
+  }
+
+  // On foot
+  if (dSleigh <= 8.5) {
+    mountSleigh(st);
+  } else {
+    st.mode = 'skis';
+    st.grounded = true;
+  }
+  return st.mode;
+}
+
+export function mountSleigh(st) {
+  st.mode = 'sleigh';
+  st.x = st.sleigh.x;
+  st.z = st.sleigh.z;
+  st.y = h(st.x, st.z);
+  st.yaw = st.sleigh.yaw;
+  st.dogYaw = st.sleigh.yaw;
+  st.vx = 0; st.vy = 0; st.vz = 0;
+  st.speed = 0;
+  st.grounded = true;
+  st.autoCruise = false;
+  st.sleigh.calling = false;
+  st.sleigh.speed = 0;
+}
+
+// C calls the dogs from anywhere in the valley — they trot cleanly over to your side.
+export function callDogs(st) {
+  if (st.mode === 'sleigh') return false;
+  st.sleigh.calling = true;
+  st.sleigh.callTimer = 0;
+  st.barkTimer = 0.8;
+  // If more than 160 m away, spawn them cresting a hill 55 m behind so you don't wait 25 seconds
+  const dist = Math.hypot(st.x - st.sleigh.x, st.z - st.sleigh.z);
+  if (dist > 160) {
+    const bx = st.x - Math.sin(st.yaw) * 55;
+    const bz = clamp(st.z - Math.cos(st.yaw) * 55, VALLEY.zMin + 20, VALLEY.gateZ - 6);
+    st.sleigh.x = clamp(bx, VALLEY.xMin + 30, VALLEY.xMax - 30);
+    st.sleigh.z = bz;
+    st.sleigh.y = h(st.sleigh.x, st.sleigh.z);
+    st.sleigh.yaw = Math.atan2(st.x - st.sleigh.x, st.z - st.sleigh.z);
+    st.sleigh.dogYaw = st.sleigh.yaw;
+  }
+  return true;
+}
+
+function syncParkedSleigh(st) {
+  st.sleigh.x = st.x;
+  st.sleigh.y = st.y;
+  st.sleigh.z = st.z;
+  st.sleigh.yaw = st.yaw;
+  st.sleigh.dogYaw = st.dogYaw;
+  st.sleigh.pitch = st.pitch;
+  st.sleigh.roll = st.roll;
+  st.sleigh.speed = st.speed;
+}
+
+// Unified fixed-step dispatcher (keeps stepSleigh export for Milestone 1 tests).
+export function stepPlayer(st, input, trees = [], dt = DT) {
+  if (st.mode === 'sleigh') return stepSleigh(st, input, trees, dt);
+  if (st.mode === 'skis') return stepSkis(st, input, trees, dt);
+  return stepFoot(st, input, trees, dt);
+}
+
+// One deterministic fixed-step physics tick for the husky sleigh (dt = 1/60).
 export function stepSleigh(st, input, trees = [], dt = DT) {
   st.t += dt;
-  const steerIn = clamp(input.steer || 0, -1, 1); // +1 = left (+yaw in Y-up +Z forward? Wait: +yaw turns +Z toward +X = left!)
+  const steerIn = clamp(input.steer || 0, -1, 1);
   const throttleIn = clamp(input.throttle || 0, -1, 1);
   const brakeIn = !!input.brake;
   const burstIn = !!input.burst;
 
-  // Handle tip-over recovery (1.5 seconds, zero loss)
   if (st.tipped > 0) {
     st.tipped = Math.max(0, st.tipped - dt);
     st.vx *= Math.exp(-6 * dt);
@@ -114,9 +250,9 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
     st.roll = st.tipSide * tipAmt * 0.85;
     st.braking = false;
     st.bursting = false;
-    updateDogs(st, dt, true);
+    syncParkedSleigh(st);
+    updateDogsFromAnchor(st, st.sleigh, dt, true);
     if (st.tipped === 0) {
-      // Gently glide clear and resume trotting
       const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
       st.vx = fx * 7.5;
       st.vz = fz * 7.5;
@@ -126,31 +262,21 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
     return st;
   }
 
-  // Track run clock until crossing the Gate
-  if (!st.finished) {
-    st.runTime += dt;
-  }
+  if (!st.finished) st.runTime += dt;
 
-  // Explicit brake/reverse turns off initial auto-cruise if stopped; forward throttle turns it back on
   if (throttleIn > 0.1 || burstIn) st.autoCruise = true;
   if (brakeIn && st.speed < 1.0) st.autoCruise = false;
   if (throttleIn < -0.5 && st.speed < 1.2) st.autoCruise = false;
 
-  // Pat a dog when stopped or crawling
   if (input.pat && st.speed < SLEIGH_CFG.patRangeSpeed && st.patTimer <= 0) {
     st.patTimer = 1.4;
     st.patDogIndex = (st.patDogIndex + 1) % st.dogs.length;
   }
   if (st.patTimer > 0) st.patTimer = Math.max(0, st.patTimer - dt);
-
-  // Decay transient timers
   if (st.landingBurst > 0) st.landingBurst = Math.max(0, st.landingBurst - dt);
   if (st.barkTimer > 0) st.barkTimer = Math.max(0, st.barkTimer - dt);
   if (st.driftBoost > 0) st.driftBoost = Math.max(0, st.driftBoost - dt);
 
-  // Lead dogs turn smoothly with steer; sleigh swings behind them on the gangline rope.
-  // Note: in Three.js Y-up with +Z forward, +yaw rotates +Z toward +X (screen left), -yaw toward -X (screen right).
-  // So A (left) => steerIn = +1 => increases yaw; D (right) => steerIn = -1 => decreases yaw.
   const speedFrac = clamp(st.speed / SLEIGH_CFG.fullSpeed, 0, 1.3);
   const turnAuthority = mix(1.45, 0.92, clamp(speedFrac, 0, 1)) * (st.grounded ? 1 : 0.25);
   const targetLeadOffset = steerIn * SLEIGH_CFG.maxLeadAngle * turnAuthority;
@@ -160,27 +286,22 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
   st.dogYaw = st.yaw + clamp(nextOffset, -SLEIGH_CFG.maxLeadAngle, SLEIGH_CFG.maxLeadAngle);
   st.steerVisual += (steerIn - st.steerVisual) * (1 - Math.exp(-8 * dt));
 
-  // Sleigh yaw follows the rope pull (faster at moderate speed, swinging wider at high speed -> natural drift!)
   const followFactor = st.grounded ? SLEIGH_CFG.ropeFollowRate * clamp(0.35 + st.speed / 12, 0.35, 1.85) : 0.4;
   const dYaw = wrapAngle(st.dogYaw - st.yaw) * followFactor * dt;
   st.yaw = wrapAngle(st.yaw + dYaw);
   st.yawRate = dYaw / dt;
 
-  // Forward & right basis vectors for the sleigh and the pulling dog team
   const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
-  const rx = Math.cos(st.yaw), rz = -Math.sin(st.yaw); // right-hand lateral vector (points +X when yaw=0)
+  const rx = Math.cos(st.yaw), rz = -Math.sin(st.yaw);
   const dx = Math.sin(st.dogYaw), dz = Math.cos(st.dogYaw);
 
-  // Sample terrain under sleigh
   const [, , , gx, gz] = normalAt(st.x, st.z);
-  const slopeFwd = gx * fx + gz * fz; // negative = downhill!
+  const slopeFwd = gx * fx + gz * fz;
   const slopeRight = gx * rx + gz * rz;
 
-  // Decompose current horizontal velocity into sleigh-forward and sleigh-lateral components
   let vFwd = st.vx * fx + st.vz * fz;
   let vLat = st.vx * rx + st.vz * rz;
 
-  // Burst fuel: recharges smoothly whenever not bursting (faster when drifting cleanly!)
   const wantsBurst = burstIn && st.burstFuel > 0.05 && !brakeIn && st.grounded;
   st.bursting = wantsBurst;
   if (wantsBurst) {
@@ -189,14 +310,11 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
     st.burstFuel = Math.min(1, st.burstFuel + dt * (Math.abs(vLat) > 2.2 ? 0.45 : 0.28));
   }
 
-  // Braking triggers dogs barking!
   const wasBraking = st.braking;
   st.braking = (brakeIn || throttleIn < -0.25) && st.grounded && vFwd > 2.0;
   if (st.braking && !wasBraking) st.barkTimer = 0.65;
 
   if (st.grounded) {
-    // Target dog-pulled speed on flat ground:
-    // Auto-cruise = 16 m/s (reached in ~2.5s), full W = 26 m/s, burst + downhill = up to 38 m/s.
     let targetPullSpeed = 0;
     let pullAccel = SLEIGH_CFG.accelToCruise;
     if (st.braking) {
@@ -212,35 +330,28 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
       pullAccel = SLEIGH_CFG.accelToCruise;
     }
 
-    // Dogs pull along dogYaw!
     if (targetPullSpeed > 0 && vFwd < targetPullSpeed) {
       const pull = Math.min(pullAccel, (targetPullSpeed - vFwd) * 2.6 + 1.8);
       st.vx += dx * pull * dt;
       st.vz += dz * pull * dt;
     }
 
-    // Gravity along the slope (downhill accelerates, uphill slows you down)
     const gravSlope = -SLEIGH_CFG.gravity * slopeFwd;
-    // Extra downhill carve glide on steeper drops so burst + downhill hits 34-38 m/s
     const glideBonus = slopeFwd < -0.045 ? (-slopeFwd - 0.045) * 18.0 * (wantsBurst ? 1.8 : 1.0) : 0;
     st.vx += fx * (gravSlope + glideBonus) * dt;
     st.vz += fz * (gravSlope + glideBonus) * dt;
-    // Slight lateral downhill pull on side slopes
     st.vx += rx * (-SLEIGH_CFG.gravity * 0.25 * slopeRight) * dt;
     st.vz += rz * (-SLEIGH_CFG.gravity * 0.25 * slopeRight) * dt;
 
-    // Re-decompose after pull & gravity
     vFwd = st.vx * fx + st.vz * fz;
     vLat = st.vx * rx + st.vz * rz;
 
-    // Braking
     if (brakeIn) {
       vFwd = Math.max(0, vFwd - SLEIGH_CFG.brakeDecel * dt);
     } else if (throttleIn < -0.1) {
       vFwd = Math.max(0, vFwd - SLEIGH_CFG.brakeDecel * 0.55 * (-throttleIn) * dt);
     }
 
-    // Snow & air drag: keeps flat W around 24-26 m/s, lets downhill + burst soar up to 38 m/s
     const steepDown = clamp((-slopeFwd - 0.05) / 0.14, 0, 1);
     const maxCap = wantsBurst ? mix(28.0, SLEIGH_CFG.burstMax, steepDown) : mix(24.0, 29.5, steepDown);
     const drag = vFwd > maxCap ? 1.35 : 0.011 * Math.abs(vFwd) + 0.095;
@@ -249,14 +360,12 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
       vFwd = 0;
     }
 
-    // Drift detection & clean corner-exit push!
     const absLat = Math.abs(vLat);
     const isDrifting = absLat > 1.85 && vFwd > 13.5;
     if (isDrifting) {
       st.driftTime = Math.min(2.5, st.driftTime + dt);
     } else {
       if (st.driftTime >= 0.42 && vFwd > 12.0 && !brakeIn) {
-        // Reward a clean drift with a crisp surge out of the corner!
         const bonus = Math.min(4.2, 1.8 + st.driftTime * 1.9);
         vFwd = Math.min(SLEIGH_CFG.burstMax, vFwd + bonus);
         st.driftBoost = 0.75;
@@ -264,17 +373,14 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
       st.driftTime = Math.max(0, st.driftTime - dt * 3.0);
     }
 
-    // Runner lateral carve (allows juicy drift at high steer, bites cleanly when straightening out)
     const grip = Math.abs(steerIn) > 0.25 && vFwd > 14 ? SLEIGH_CFG.driftGrip : SLEIGH_CFG.lateralGrip;
     vLat *= Math.exp(-grip * dt);
     st.lateralSpeed = vLat;
 
-    // Clamp max forward velocity
     vFwd = clamp(vFwd, 0, SLEIGH_CFG.burstMax);
     st.vx = fx * vFwd + rx * vLat;
     st.vz = fz * vFwd + rz * vLat;
   } else {
-    // Airborne! Ballistic arc with gentle air drag
     st.vx *= Math.exp(-0.04 * dt);
     st.vz *= Math.exp(-0.04 * dt);
     st.vy -= SLEIGH_CFG.airGravity * dt;
@@ -282,33 +388,19 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
     st.lateralSpeed *= Math.exp(-1.5 * dt);
   }
 
-  // Integrate position
   const prevX = st.x, prevZ = st.z;
   st.x += st.vx * dt;
   st.z += st.vz * dt;
-
-  // Keep softly inside valley walls
-  if (st.x < VALLEY.xMin + 20) { st.x = VALLEY.xMin + 20; st.vx = Math.abs(st.vx) * 0.4; }
-  if (st.x > VALLEY.xMax - 20) { st.x = VALLEY.xMax - 20; st.vx = -Math.abs(st.vx) * 0.4; }
-  if (st.z < -40) { st.z = -40; st.vz = Math.abs(st.vz) * 0.4; }
-  if (st.z > VALLEY.gateZ + 2) {
-    // Gentle stop right in front of the closed ICE WALL gate (Milestone 1)
-    st.z = VALLEY.gateZ + 2;
-    st.vz = Math.min(0, st.vz);
-    st.vx *= 0.82;
-    st.autoCruise = false;
-  }
+  clampValleyBounds(st, true);
 
   st.distance += Math.hypot(st.x - prevX, st.z - prevZ);
   st.speed = Math.hypot(st.vx, st.vz);
 
-  // Height & crest launch / touchdown check
   const gy = h(st.x, st.z);
   const [, , , ngx, ngz] = normalAt(st.x, st.z);
   const terrainVy = st.vx * ngx + st.vz * ngz;
 
   if (st.grounded) {
-    // Physical crest launch: if ground drops away faster than gravity pulls us down, lift off!
     const vertNeeded = (terrainVy - st.vy) / dt;
     if (st.speed > 15.0 && vertNeeded < -SLEIGH_CFG.airGravity * 0.92) {
       st.grounded = false;
@@ -316,7 +408,6 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
       st.vy = st.vy - SLEIGH_CFG.airGravity * dt;
       st.y = Math.max(gy + 0.02, st.y + st.vy * dt);
     } else {
-      // Strictly track h(x, z) so sleigh NEVER sinks or floats!
       st.y = gy;
       st.vy = terrainVy;
     }
@@ -334,7 +425,6 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
     }
   }
 
-  // Smooth visual pitch & roll
   const targetPitch = st.grounded
     ? -Math.atan(clamp(ngx * fx + ngz * fz, -0.7, 0.7))
     : clamp(-Math.atan2(st.vy, Math.max(8, st.speed)) * 0.75, -0.35, 0.35);
@@ -344,17 +434,14 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
   st.pitch += (targetPitch - st.pitch) * (1 - Math.exp(-12 * dt));
   st.roll += (targetRoll - st.roll) * (1 - Math.exp(-10 * dt));
 
-  // Stopped timer (dogs shake snow off after resting)
   if (st.speed < 0.8 && st.grounded) st.stoppedTime += dt;
   else st.stoppedTime = 0;
 
-  // Finish detection at the Gate (z >= 890)
   if (!st.finished && st.z >= 890) {
     st.finished = true;
     st.finishTime = st.runTime;
   }
 
-  // Tree trunk collision (gentle playful tip-over, never lose anything)
   if (st.grounded && st.speed > 5.0 && trees.length) {
     for (let i = 0; i < trees.length; i++) {
       const tr = trees[i];
@@ -363,7 +450,6 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
       if (d < tr.r + 0.55) {
         st.tipped = SLEIGH_CFG.tipDuration;
         st.tipSide = (st.x - tr.x) >= 0 ? 1 : -1;
-        // Nudge slightly clear of trunk so recovery never re-collides
         const nx = (st.x - tr.x) / (d || 1), nz = (st.z - tr.z) / (d || 1);
         st.x = tr.x + nx * (tr.r + 1.15);
         st.z = tr.z + nz * (tr.r + 1.15);
@@ -376,38 +462,282 @@ export function stepSleigh(st, input, trees = [], dt = DT) {
     }
   }
 
-  updateDogs(st, dt, false);
+  syncParkedSleigh(st);
+  updateDogsFromAnchor(st, st.sleigh, dt, false);
   return st;
 }
 
-function updateDogs(st, dt, tipped) {
-  const fx = Math.sin(st.dogYaw), fz = Math.cos(st.dogYaw);
-  const rx = Math.cos(st.dogYaw), rz = -Math.sin(st.dogYaw);
-  // Subtle curved fan from sleigh bow (z+1.7) along dogYaw
-  const bowX = st.x + Math.sin(st.yaw) * 1.65;
-  const bowZ = st.z + Math.cos(st.yaw) * 1.65;
+// Skis (Section 7): 8 to 32 m/s, driven by slope. Carve A/D, tuck W, plough S, jump Space.
+// Slow herringbone step uphill; quiet, nimble, no lantern, no dogs.
+function stepSkis(st, input, trees, dt) {
+  st.t += dt;
+  const steerIn = clamp(input.steer || 0, -1, 1);
+  const throttleIn = clamp(input.throttle || 0, -1, 1);
+  const jumpIn = !!input.brake; // Space jumps on skis
+  const burstIn = !!input.burst;
+
+  if (st.landingBurst > 0) st.landingBurst = Math.max(0, st.landingBurst - dt);
+  if (st.barkTimer > 0) st.barkTimer = Math.max(0, st.barkTimer - dt);
+  if (st.patTimer > 0) st.patTimer = Math.max(0, st.patTimer - dt);
+
+  st.steerVisual += (steerIn - st.steerVisual) * (1 - Math.exp(-10 * dt));
+  st.tucking = throttleIn > 0.2 && st.grounded && st.speed > 5.0;
+  st.braking = throttleIn < -0.2 && st.grounded && st.speed > 1.5;
+
+  const carveRate = SKI_CFG.carveRate * (st.grounded ? 1.0 : 0.45);
+  st.yaw = wrapAngle(st.yaw + steerIn * carveRate * dt);
+
+  const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
+  const rx = Math.cos(st.yaw), rz = -Math.sin(st.yaw);
+  const [, , , gx, gz] = normalAt(st.x, st.z);
+  const slopeFwd = gx * fx + gz * fz;
+
+  let vFwd = st.vx * fx + st.vz * fz;
+  let vLat = st.vx * rx + st.vz * rz;
+
+  if (st.grounded) {
+    // Slope gravity drives skiing!
+    const gravAccel = -SKI_CFG.gravity * slopeFwd * (st.tucking ? 1.32 : 1.0);
+    vFwd += gravAccel * dt;
+
+    // Flat pole-push or uphill herringbone step when holding W
+    if (throttleIn > 0.1) {
+      if (slopeFwd > 0.015) {
+        // Uphill: slow rhythmic herringbone step (~3.6 m/s)
+        const targetUp = SKI_CFG.herringboneSpeed * (burstIn ? 1.25 : 1.0);
+        if (vFwd < targetUp) vFwd = Math.min(targetUp, vFwd + 8.5 * dt);
+        st.herringbone += dt * 7.5;
+      } else {
+        // Flat or gentle downhill: pole skate up to minimum glide (~8-10 m/s), then tuck accelerates cleanly
+        const targetFlat = burstIn ? 12.5 : 9.2;
+        if (vFwd < targetFlat) vFwd += 7.0 * dt;
+      }
+    }
+
+    // Snowplough brake with S
+    if (throttleIn < -0.1) {
+      vFwd = Math.max(0, vFwd - SKI_CFG.ploughDecel * (-throttleIn) * dt);
+    }
+
+    // Low tuck drag vs upright drag
+    const drag = st.tucking ? 0.0055 * vFwd + 0.025 : 0.011 * vFwd + 0.065;
+    vFwd *= Math.exp(-drag * dt);
+    if (throttleIn <= 0 && slopeFwd >= -0.015 && vFwd < 0.35) vFwd = 0;
+
+    // Crisp ski-edge carve (tighter than the sleigh!)
+    vLat *= Math.exp(-6.2 * dt);
+    st.lateralSpeed = vLat;
+    vFwd = clamp(vFwd, 0, SKI_CFG.maxSpeed);
+
+    st.vx = fx * vFwd + rx * vLat;
+    st.vz = fz * vFwd + rz * vLat;
+
+    // Space jumps cleanly on skis
+    if (jumpIn) {
+      st.grounded = false;
+      st.airTime = 0;
+      st.vy = Math.max(0, st.vx * gx + st.vz * gz) + SKI_CFG.jumpVel;
+    }
+  } else {
+    st.vx *= Math.exp(-0.04 * dt);
+    st.vz *= Math.exp(-0.04 * dt);
+    st.vy -= SKI_CFG.airGravity * dt;
+    st.airTime += dt;
+  }
+
+  const prevX = st.x, prevZ = st.z;
+  st.x += st.vx * dt;
+  st.z += st.vz * dt;
+  clampValleyBounds(st, false);
+
+  // Soft glide around tree trunks (skis thread tight woods easily!)
+  pushOutOfTrees(st, trees, 0.35);
+
+  st.distance += Math.hypot(st.x - prevX, st.z - prevZ);
+  st.speed = Math.hypot(st.vx, st.vz);
+
+  const gy = h(st.x, st.z);
+  const [, , , ngx, ngz] = normalAt(st.x, st.z);
+  const terrainVy = st.vx * ngx + st.vz * ngz;
+
+  if (st.grounded) {
+    const vertNeeded = (terrainVy - st.vy) / dt;
+    if (st.speed > 13 && vertNeeded < -SKI_CFG.airGravity * 0.9) {
+      st.grounded = false;
+      st.airTime = 0;
+      st.y = Math.max(gy + 0.02, st.y + st.vy * dt);
+    } else {
+      st.y = gy;
+      st.vy = terrainVy;
+    }
+  } else {
+    st.y += st.vy * dt;
+    if (st.y <= gy) {
+      st.y = gy;
+      st.grounded = true;
+      if (st.airTime > 0.2) st.landingBurst = clamp(0.35 + st.airTime * 0.4, 0.35, 0.85);
+      st.vy = terrainVy;
+      st.airTime = 0;
+    }
+  }
+
+  const targetPitch = st.grounded ? -Math.atan(clamp(ngx * fx + ngz * fz, -0.7, 0.7)) : clamp(-st.vy * 0.04, -0.3, 0.3);
+  const targetRoll = clamp(-steerIn * 0.42 * clamp(st.speed / 14, 0.25, 1.0), -0.45, 0.45);
+  st.pitch += (targetPitch - st.pitch) * (1 - Math.exp(-12 * dt));
+  st.roll += (targetRoll - st.roll) * (1 - Math.exp(-12 * dt));
+
+  stepParkedSleigh(st, dt);
+  return st;
+}
+
+// On foot (Section 7): Walk 3.2 m/s, Run 5.2 m/s.
+function stepFoot(st, input, trees, dt) {
+  st.t += dt;
+  const steerIn = clamp(input.steer || 0, -1, 1);
+  const throttleIn = clamp(input.throttle || 0, -1, 1);
+  const jumpIn = !!input.brake;
+  const runIn = !!input.burst;
+
+  if (st.barkTimer > 0) st.barkTimer = Math.max(0, st.barkTimer - dt);
+  if (st.patTimer > 0) st.patTimer = Math.max(0, st.patTimer - dt);
+
+  // Pat nearby parked dogs on foot with E
+  const dSleigh = Math.hypot(st.x - st.sleigh.x, st.z - st.sleigh.z);
+  if (input.pat && dSleigh < 9.0 && st.patTimer <= 0) {
+    st.patTimer = 1.4;
+    st.patDogIndex = (st.patDogIndex + 1) % st.dogs.length;
+  }
+
+  st.yaw = wrapAngle(st.yaw + steerIn * FOOT_CFG.turnRate * dt);
+  st.steerVisual += (steerIn - st.steerVisual) * (1 - Math.exp(-10 * dt));
+
+  const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
+  const targetSpeed = throttleIn * (runIn ? FOOT_CFG.runSpeed : FOOT_CFG.walkSpeed);
+  const curFwd = st.vx * fx + st.vz * fz;
+  const nextFwd = curFwd + (targetSpeed - curFwd) * (1 - Math.exp(-14 * dt));
+
+  st.vx = fx * nextFwd;
+  st.vz = fz * nextFwd;
+  st.lateralSpeed = 0;
+
+  if (st.grounded && jumpIn) {
+    st.grounded = false;
+    st.vy = FOOT_CFG.jumpVel;
+    st.airTime = 0;
+  } else if (!st.grounded) {
+    st.vy -= FOOT_CFG.airGravity * dt;
+    st.airTime += dt;
+  }
+
+  const prevX = st.x, prevZ = st.z;
+  st.x += st.vx * dt;
+  st.z += st.vz * dt;
+  clampValleyBounds(st, false);
+  pushOutOfTrees(st, trees, 0.35);
+
+  st.distance += Math.hypot(st.x - prevX, st.z - prevZ);
+  st.speed = Math.hypot(st.vx, st.vz);
+  if (st.speed > 0.3) st.walkCycle += st.speed * dt * 2.1;
+
+  const gy = h(st.x, st.z);
+  if (st.grounded) {
+    st.y = gy;
+    st.vy = 0;
+  } else {
+    st.y += st.vy * dt;
+    if (st.y <= gy) {
+      st.y = gy;
+      st.vy = 0;
+      st.grounded = true;
+      st.airTime = 0;
+    }
+  }
+  st.pitch *= Math.exp(-10 * dt);
+  st.roll *= Math.exp(-10 * dt);
+
+  stepParkedSleigh(st, dt);
+  return st;
+}
+
+// When you are on skis or on foot, your sleigh rests cleanly — or trots to you when you press C!
+function stepParkedSleigh(st, dt) {
+  const sl = st.sleigh;
+  if (sl.calling) {
+    sl.callTimer += dt;
+    const dx = st.x - sl.x, dz = st.z - sl.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 4.5) {
+      sl.calling = false;
+      sl.speed = 0;
+    } else {
+      const targetYaw = Math.atan2(dx, dz);
+      sl.yaw = wrapAngle(sl.yaw + wrapAngle(targetYaw - sl.yaw) * (1 - Math.exp(-5.0 * dt)));
+      sl.dogYaw = sl.yaw;
+      const trot = dist > 18 ? 16.0 : mix(5.0, 14.0, (dist - 4.5) / 13.5);
+      sl.speed += (trot - sl.speed) * (1 - Math.exp(-5 * dt));
+      sl.x += Math.sin(sl.yaw) * sl.speed * dt;
+      sl.z += Math.cos(sl.yaw) * sl.speed * dt;
+      sl.y = h(sl.x, sl.z);
+      const [, , , gx, gz] = normalAt(sl.x, sl.z);
+      sl.pitch = -Math.atan(clamp(gx * Math.sin(sl.yaw) + gz * Math.cos(sl.yaw), -0.6, 0.6));
+      sl.roll *= Math.exp(-6 * dt);
+    }
+  } else {
+    sl.speed *= Math.exp(-6 * dt);
+    sl.y = h(sl.x, sl.z);
+  }
+  updateDogsFromAnchor(st, sl, dt, false);
+}
+
+function pushOutOfTrees(st, trees, pad) {
+  for (let i = 0; i < trees.length; i++) {
+    const tr = trees[i];
+    if (Math.abs(tr.z - st.z) > 3.2 || Math.abs(tr.x - st.x) > 3.2) continue;
+    const d = Math.hypot(st.x - tr.x, st.z - tr.z);
+    const minD = tr.r + pad;
+    if (d < minD && d > 0.001) {
+      const push = minD - d;
+      st.x += (st.x - tr.x) / d * push;
+      st.z += (st.z - tr.z) / d * push;
+    }
+  }
+}
+
+function clampValleyBounds(st, stopAutoAtGate) {
+  if (st.x < VALLEY.xMin + 24) { st.x = VALLEY.xMin + 24; st.vx = Math.abs(st.vx) * 0.4; }
+  if (st.x > VALLEY.xMax - 24) { st.x = VALLEY.xMax - 24; st.vx = -Math.abs(st.vx) * 0.4; }
+  if (st.z < VALLEY.zMin + 20) { st.z = VALLEY.zMin + 20; st.vz = Math.abs(st.vz) * 0.4; }
+  if (st.z > VALLEY.gateZ + 2) {
+    st.z = VALLEY.gateZ + 2;
+    st.vz = Math.min(0, st.vz);
+    st.vx *= 0.82;
+    if (stopAutoAtGate) st.autoCruise = false;
+  }
+}
+
+function updateDogsFromAnchor(st, anchor, dt, tipped) {
+  const bowX = anchor.x + Math.sin(anchor.yaw) * 1.65;
+  const bowZ = anchor.z + Math.cos(anchor.yaw) * 1.65;
+  const moving = anchor.speed > 0.8;
 
   for (let i = 0; i < st.dogs.length; i++) {
     const d = st.dogs[i];
     const along = 1.9 + d.row * 1.82;
     const across = d.side * 0.54;
-    // Slight arc blend from sled yaw (wheel dogs) to dogYaw (lead dogs)
     const arcT = (d.row + 1) / 3;
-    const blendYaw = st.yaw + wrapAngle(st.dogYaw - st.yaw) * arcT;
+    const blendYaw = anchor.yaw + wrapAngle(anchor.dogYaw - anchor.yaw) * arcT;
     const bfx = Math.sin(blendYaw), bfz = Math.cos(blendYaw);
     const brx = Math.cos(blendYaw), brz = -Math.sin(blendYaw);
 
     d.x = bowX + bfx * along + brx * across;
     d.z = bowZ + bfz * along + brz * across;
     const gy = h(d.x, d.z);
-    // Keep dogs grounded on snow unless sleigh is airborne over a crest
-    d.y = st.grounded ? gy : Math.max(gy, st.y - 0.1 + (d.row - 1) * 0.08);
+    d.y = (st.mode === 'sleigh' && !st.grounded) ? Math.max(gy, anchor.y - 0.1 + (d.row - 1) * 0.08) : gy;
 
     const [, , , gx, gz] = normalAt(d.x, d.z);
     d.pitch = -Math.atan(clamp(gx * bfx + gz * bfz, -0.6, 0.6));
     d.yaw = blendYaw;
 
-    // Habits: Admiral looks back at you when tipped; Ledger turns slightly away from the camp (-X, +Z)
     if (tipped && d.habit === 'stares') {
       d.lookBack = Math.min(1, d.lookBack + dt * 4);
     } else if (st.patTimer > 0 && i === st.patDogIndex) {
@@ -416,9 +746,8 @@ function updateDogs(st, dt, tipped) {
       d.lookBack = Math.max(0, d.lookBack - dt * 3);
     }
 
-    // Shake snow off when stopped for > 1.2s
-    if (st.stoppedTime > 1.2) {
-      const cycle = (st.stoppedTime + i * 0.7) % 4.5;
+    if (!moving) {
+      const cycle = (st.t + i * 0.7) % 4.5;
       d.shake = cycle < 0.7 ? Math.sin(cycle / 0.7 * Math.PI) : 0;
     } else {
       d.shake = 0;

@@ -3,12 +3,13 @@
 import { THREE, clamp } from '../../art-direction/js/kit.js';
 import { Painter, setup } from '../../art-direction/js/styles.js';
 import { PLACES, h, runX } from './land.js';
-import { createSleighState, stepSleigh, resetRun, DT } from './travel.js';
+import { createSleighState, stepPlayer, swapMode, mountSleigh, callDogs, resetRun, DT } from './travel.js';
 import { createCameraState, updateCamera } from './camera.js';
-import { createAutoState, stepAuto } from './auto.js';
-import { createWorld, DAY } from './world.js';
+import { createAutoState, startAutoTour, buildPlaceRoute, stepAuto } from './auto.js';
+import { createWorld } from './world.js';
 import { createStrips } from './strips.js';
-import { createRulesState, cyclePrintMode, currentPrintMode } from './rules.js';
+import { createRulesState, cyclePrintMode, currentPrintMode, advanceClock, revealMap } from './rules.js';
+import { PROPOSALS } from './open.js';
 import { loadSave, writeSave } from './save.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -18,7 +19,6 @@ const errors = [];
 window.addEventListener('error', e => errors.push(String(e.message || e.error || 'error')));
 window.addEventListener('unhandledrejection', e => errors.push(String(e.reason || 'rejection')));
 
-// Renderer strictly following Section 3.1 (Three-Block Print)
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
@@ -33,12 +33,8 @@ const painter = new Painter(renderer);
 const rules = createRulesState();
 rules.reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 const saved = loadSave();
-if (saved && typeof saved.printModeIndex === 'number') {
-  rules.printModeIndex = clamp(saved.printModeIndex, 0, 2);
-}
-if (saved && typeof saved.bestRunTime === 'number') {
-  rules.bestRunTime = saved.bestRunTime;
-}
+if (saved && typeof saved.printModeIndex === 'number') rules.printModeIndex = clamp(saved.printModeIndex, 0, 2);
+if (saved && typeof saved.bestRunTime === 'number') rules.bestRunTime = saved.bestRunTime;
 painter.lines = currentPrintMode(rules).lines;
 
 const world = createWorld(isPhone());
@@ -47,24 +43,37 @@ const camState = createCameraState();
 const auto = createAutoState();
 const strips = createStrips();
 
-// Input state (100% keyboard + touch, zero mouse needed)
+revealMap(rules, player.x, player.z, 175);
+
+function switchMood(nextMood, instant = false) {
+  const useWipe = !instant && PROPOSALS.rollerWipe && !rules.reducedMotion;
+  strips.triggerRoller(() => world.applyMood(nextMood), useWipe);
+}
+
 const held = new Set();
 let patPressed = false;
 
 const touch = {
-  steer: 0,
-  throttle: 0,
-  burst: false,
-  brake: false,
-  camActive: false,
-  camId: null,
-  camLastX: 0,
-  camLastY: 0,
-  pinchDist: null,
-  padId: null,
-  padOriginX: 0,
-  padOriginY: 0,
+  steer: 0, throttle: 0, burst: false, brake: false,
+  camActive: false, camId: null, camLastX: 0, camLastY: 0, pinchDist: null,
+  padId: null, padOriginX: 0, padOriginY: 0,
 };
+
+function handleActionKey() {
+  if (strips.isSpeechOpen()) { strips.hideSpeech(); return; }
+  const curio = strips.findNearbyCurio(player);
+  if (curio && player.speed < 9.0) {
+    rules.discoveredFinds.add(curio.id);
+    strips.showSpeech('Found in the snow', curio.line, 4.5);
+    return;
+  }
+  const dSleigh = Math.hypot(player.x - player.sleigh.x, player.z - player.sleigh.z);
+  if (player.mode !== 'sleigh' && dSleigh < 9.0) {
+    mountSleigh(player);
+    return;
+  }
+  patPressed = true;
+}
 
 function bindKeyboard() {
   window.addEventListener('keydown', e => {
@@ -73,13 +82,16 @@ function bindKeyboard() {
 
     if (k === 'escape') {
       e.preventDefault();
-      if (strips.isMenuOpen()) {
-        strips.setMenuOpen(false);
-      } else if (strips.isSpeechOpen()) {
-        strips.hideSpeech();
-      } else {
-        strips.setMenuOpen(true);
-      }
+      if (strips.isMapOpen()) strips.setMapOpen(false);
+      else if (strips.isMenuOpen()) strips.setMenuOpen(false);
+      else if (strips.isSpeechOpen()) strips.hideSpeech();
+      else strips.setMenuOpen(true);
+      return;
+    }
+
+    if (k === 'm' && !strips.isMenuOpen()) {
+      e.preventDefault();
+      strips.setMapOpen(!strips.isMapOpen(), player, rules);
       return;
     }
 
@@ -92,22 +104,39 @@ function bindKeyboard() {
 
     if (k === 'p') {
       e.preventDefault();
-      auto.active = !auto.active;
-      auto.gatePause = 0;
-      if (auto.active) strips.hideSpeech();
+      if (auto.active) {
+        auto.active = false;
+        auto.targetPlace = null;
+      } else {
+        strips.hideSpeech();
+        strips.setMapOpen(false);
+        startAutoTour(auto, player);
+      }
       return;
     }
     if (k === 'r') {
       e.preventDefault();
+      auto.active = false;
       resetRun(player);
+      world.prewarmAround(player.x, player.z);
       camState.initialized = false;
       strips.hideSpeech();
       return;
     }
-    if (k === 'e') {
+    if (k === 'f' && !strips.isMapOpen()) {
       e.preventDefault();
-      if (strips.isSpeechOpen()) strips.hideSpeech();
-      else patPressed = true;
+      auto.active = false;
+      swapMode(player);
+      return;
+    }
+    if (k === 'c' && !strips.isMapOpen()) {
+      e.preventDefault();
+      if (callDogs(player)) strips.showSpeech('The Team', 'Six heads lift across the snow and turn towards you.', 2.6);
+      return;
+    }
+    if (k === 'e' && !strips.isMapOpen()) {
+      e.preventDefault();
+      handleActionKey();
       return;
     }
 
@@ -128,15 +157,25 @@ function bindKeyboard() {
 function activateMenu(action) {
   if (action === 'resume') {
     strips.setMenuOpen(false);
+  } else if (action === 'map') {
+    strips.setMapOpen(true, player, rules);
   } else if (action === 'restart') {
+    auto.active = false;
     resetRun(player);
+    world.prewarmAround(player.x, player.z);
     camState.initialized = false;
     strips.setMenuOpen(false);
     strips.hideSpeech();
   } else if (action === 'auto') {
-    auto.active = !auto.active;
-    auto.gatePause = 0;
     strips.setMenuOpen(false);
+    if (auto.active) auto.active = false;
+    else startAutoTour(auto, player);
+  } else if (action === 'mood') {
+    const order = ['day', 'night', 'storm'];
+    const next = order[(order.indexOf(rules.currentMood) + 1) % order.length];
+    rules.weatherOverride = next;
+    rules.currentMood = next;
+    switchMood(next);
   } else if (action === 'lines') {
     const mode = cyclePrintMode(rules);
     painter.lines = mode.lines;
@@ -176,18 +215,17 @@ function bindTouch() {
     const maxR = 44;
     const dx = clamp((cx - touch.padOriginX) / maxR, -1, 1);
     const dy = clamp((cy - touch.padOriginY) / maxR, -1, 1);
-    touch.steer = -dx;    // drag left => +steer (turn left)
-    touch.throttle = -dy; // drag up => +throttle
+    touch.steer = -dx;
+    touch.throttle = -dy;
     knob.style.transform = `translate(calc(-50% + ${dx * 28}px), calc(-50% + ${dy * 28}px))`;
   }
 
-  btnAct.addEventListener('pointerdown', e => { e.preventDefault(); patPressed = true; });
+  btnAct.addEventListener('pointerdown', e => { e.preventDefault(); handleActionKey(); });
   btnBurst.addEventListener('pointerdown', e => { e.preventDefault(); touch.burst = true; });
   const endBurst = () => { touch.burst = false; };
   btnBurst.addEventListener('pointerup', endBurst);
   btnBurst.addEventListener('pointercancel', endBurst);
 
-  // Dragging on the canvas turns camera; two fingers zoom
   const pointers = new Map();
   canvas.addEventListener('pointerdown', e => {
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -208,16 +246,11 @@ function bindTouch() {
     if (pointers.size === 2) {
       const [p1, p2] = [...pointers.values()];
       const d = Math.hypot(p1.x - p2.x, p1.y - p2.y);
-      if (touch.pinchDist) {
-        const ratio = touch.pinchDist / Math.max(20, d);
-        camState.userZoom = clamp(camState.userZoom * ratio, 0.55, 1.9);
-      }
+      if (touch.pinchDist) camState.userZoom = clamp(camState.userZoom * (touch.pinchDist / Math.max(20, d)), 0.55, 1.9);
       touch.pinchDist = d;
     } else if (e.pointerId === touch.camId) {
-      const dx = e.clientX - touch.camLastX;
-      const dy = e.clientY - touch.camLastY;
-      camState.userYaw -= dx * 0.006;
-      camState.userPitch = clamp(camState.userPitch + dy * 0.004, -0.28, 1.05);
+      camState.userYaw -= (e.clientX - touch.camLastX) * 0.006;
+      camState.userPitch = clamp(camState.userPitch + (e.clientY - touch.camLastY) * 0.004, -0.28, 1.05);
       camState.idleTime = 0;
       touch.camLastX = e.clientX;
       touch.camLastY = e.clientY;
@@ -235,7 +268,6 @@ function bindTouch() {
 bindKeyboard();
 bindTouch();
 
-// Sizing & adaptive sharpness down to 0.6 when frames run slow (never drops outlines)
 let W = 0, H = 0, q = 1.0;
 function resize() {
   const vw = window.innerWidth, vh = window.innerHeight;
@@ -243,16 +275,11 @@ function resize() {
   const cap = Math.min(1, 1920 / Math.max(1, vw * dpr));
   const w = Math.max(2, Math.round(vw * dpr * cap * q / 2) * 2);
   const hPx = Math.max(2, Math.round(vh * dpr * cap * q / 2) * 2);
-  if (w !== W || hPx !== H) {
-    W = w;
-    H = hPx;
-    renderer.setSize(W, H, false);
-  }
+  if (w !== W || hPx !== H) { W = w; H = hPx; renderer.setSize(W, H, false); }
 }
 window.addEventListener('resize', resize);
 resize();
 
-// Performance & inspection handle required by Section 5.2
 let avgMs = 16.6, slowTicks = 0, frameCount = 0;
 let lastCalls = 0, lastTris = 0, maxPauseMs = 0;
 let lastNow = performance.now();
@@ -278,12 +305,9 @@ function readPlayerInput() {
 
 function readCameraControls() {
   return {
-    camUp: held.has('i'),
-    camDown: held.has('k'),
-    camLeft: held.has('j'),
-    camRight: held.has('l'),
-    zoomIn: held.has('u'),
-    zoomOut: held.has('o'),
+    camUp: held.has('i'), camDown: held.has('k'),
+    camLeft: held.has('j'), camRight: held.has('l'),
+    zoomIn: held.has('u'), zoomOut: held.has('o'),
     touchCamActive: touch.camActive,
   };
 }
@@ -293,52 +317,50 @@ function tick(now) {
   const gap = now - lastNow;
   lastNow = now;
   if (document.hidden) return;
-  if (frameCount > 10 && gap < 500 && gap > maxPauseMs) maxPauseMs = gap;
+  if (frameCount > 12 && gap < 500 && gap > maxPauseMs) maxPauseMs = gap;
 
   const dt = Math.min(0.05, gap / 1000);
-  if (!strips.isMenuOpen()) {
+  const paused = strips.isMenuOpen() || strips.isMapOpen();
+
+  if (!paused) {
     acc += dt;
     while (acc >= DT) {
       const inp = auto.active ? stepAuto(auto, player, world.trees, DT) : readPlayerInput();
-      stepSleigh(player, inp, world.trees, DT);
+      stepPlayer(player, inp, world.trees, DT);
+      const changedMood = advanceClock(rules, DT);
+      if (changedMood) switchMood(changedMood);
       acc -= DT;
     }
+    if (frameCount % 12 === 0) revealMap(rules, player.x, player.z, 175);
     if (player.finished && (rules.bestRunTime === null || player.finishTime < rules.bestRunTime)) {
       rules.bestRunTime = player.finishTime;
       writeSave({ printModeIndex: rules.printModeIndex, bestRunTime: rules.bestRunTime });
     }
   }
 
-  const camCtrls = readCameraControls();
-  updateCamera(world.camera, camState, player, camCtrls, dt, { reducedMotion: rules.reducedMotion });
+  updateCamera(world.camera, camState, player, readCameraControls(), dt, { reducedMotion: rules.reducedMotion });
   world.sync(player, player.t, rules.reducedMotion);
-  strips.update(player, auto, dt, { printModeLabel: currentPrintMode(rules).label });
+  strips.update(player, auto, rules, dt, { printModeLabel: currentPrintMode(rules).label });
 
   resize();
-
-  // Phone shadows redraw every second frame (Section 5.2)
   frameCount++;
   renderer.shadowMap.needsUpdate = !isPhone() || (frameCount % 2 === 0);
 
   renderer.info.reset();
-  painter.draw(world, DAY, [0, 0, W, H], player.t);
+  painter.draw(world, world.style, [0, 0, W, H], player.t);
   lastCalls = renderer.info.render.calls;
   lastTris = renderer.info.render.triangles;
 
-  // Adaptive sharpness easing (drops in steps down to 0.6 if sustained slow frames; never drops outlines)
   if (gap > 0 && gap < 300) {
     avgMs = avgMs * 0.94 + gap * 0.06;
-    if (++slowTicks > 90) {
-      if (avgMs > 34 && q > 0.6) {
-        q = Math.max(0.6, +(q - 0.1).toFixed(2));
-        slowTicks = 0;
-        avgMs = 20;
-      }
+    if (++slowTicks > 90 && avgMs > 34 && q > 0.6) {
+      q = Math.max(0.6, +(q - 0.1).toFixed(2));
+      slowTicks = 0;
+      avgMs = 20;
     }
   }
 }
 
-// Public diagnostic hook (Section 5.2)
 window.pf = {
   get fps() { return Math.round(1000 / Math.max(1, avgMs)); },
   get calls() { return lastCalls; },
@@ -349,8 +371,10 @@ window.pf = {
   get errorList() { return [...errors]; },
   get state() {
     return {
-      milestone: 1,
+      milestone: 2,
       mode: player.mode,
+      mood: rules.currentMood,
+      dayNumber: rules.dayNumber,
       x: +player.x.toFixed(2),
       y: +player.y.toFixed(2),
       z: +player.z.toFixed(2),
@@ -361,6 +385,8 @@ window.pf = {
       finishTime: player.finishTime,
       jumpsCleared: player.jumpsCleared,
       auto: auto.active,
+      mapOpen: strips.isMapOpen(),
+      finds: rules.discoveredFinds.size,
       camYaw: +camState.userYaw.toFixed(3),
       camPitch: +camState.userPitch.toFixed(3),
       camZoom: +camState.userZoom.toFixed(3),
@@ -376,14 +402,37 @@ window.pf = {
     player.vx = 0; player.vy = 0; player.vz = 0;
     player.speed = 0;
     player.grounded = true;
-    player.yaw = Math.atan2(runX(p.z + 5) - p.x, 5);
+    player.yaw = place === 'lowPass' ? Math.atan2(runX(10) - p.x, 10) : 0;
     player.dogYaw = player.yaw;
+    player.sleigh.x = p.x; player.sleigh.z = p.z; player.sleigh.y = player.y;
+    player.sleigh.yaw = player.yaw; player.sleigh.dogYaw = player.yaw;
+    world.prewarmAround(p.x, p.z);
+    revealMap(rules, p.x, p.z, 175);
     camState.initialized = false;
     return true;
   },
-  time(kind) {
-    // Milestone 1 is day only; night & storm arrive in Milestone 2.
-    return kind === 'day' ? 'day' : 'day (night and storm arrive in Milestone 2)';
+  driveTo(place) {
+    if (!PLACES[place]) return false;
+    // Find nearest place to start from
+    let near = 'lowPass', best = 1e9;
+    for (const p of Object.values(PLACES)) {
+      const d = Math.hypot(p.x - player.x, p.z - player.z);
+      if (d < best) { best = d; near = p.id; }
+    }
+    auto.targetPlace = place;
+    startAutoTour(auto, player, buildPlaceRoute(near, place));
+    return true;
+  },
+  time(kind, opts = {}) {
+    if (kind === 'auto') {
+      rules.weatherOverride = null;
+      return rules.currentMood;
+    }
+    if (!['day', 'night', 'storm'].includes(kind)) return rules.currentMood;
+    rules.weatherOverride = kind;
+    rules.currentMood = kind;
+    switchMood(kind, !!opts.instant);
+    return kind;
   },
 };
 

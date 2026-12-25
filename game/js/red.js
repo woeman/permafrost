@@ -5,4 +5,5 @@ export const RED = {
   'player scarf (neck)': 'his red from the first minute',
   'trailing scarf': 'his red from the first minute',
   'husky collars': 'the borrowed team wears his collars',
+  'settlement campfire': '[P] fire prints red, because the coal is his',
 };

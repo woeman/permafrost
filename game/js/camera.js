@@ -1,7 +1,7 @@
-// Speed-responsive follow camera + full I J K L / U O keyboard & touch override.
+// Speed-responsive follow camera for sleigh, skis, and walking + full I J K L / U O override.
 // No camera shake by default (so woodcut lines never crawl).
 
-import { THREE, clamp, mix } from '../../art-direction/js/kit.js';
+import { clamp, mix } from '../../art-direction/js/kit.js';
 import { h } from './land.js';
 import { wrapAngle } from './travel.js';
 
@@ -10,7 +10,7 @@ export function createCameraState() {
     userYaw: 0,
     userPitch: 0,
     userZoom: 1,
-    idleTime: 99,     // seconds since last I/J/K/L or touch camera turn
+    idleTime: 99,
     curYaw: 0,
     curPitch: 0.08,
     curDist: 10.2,
@@ -24,7 +24,7 @@ export function createCameraState() {
 export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
   const reducedMotion = !!opts.reducedMotion;
 
-  // I J K L turn the camera, U O zoom — always wins over automatic camera
+  // I J K L turn the camera, U O zoom — always wins over automatic camera in every mode
   const yawIn = (controls.camRight ? -1 : 0) + (controls.camLeft ? 1 : 0);
   const pitchIn = (controls.camUp ? 1 : 0) + (controls.camDown ? -1 : 0);
   const zoomIn = (controls.zoomOut ? 1 : 0) + (controls.zoomIn ? -1 : 0);
@@ -35,7 +35,6 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
     camState.idleTime = 0;
   } else {
     camState.idleTime += dt;
-    // Gently drift user orbit home 2 seconds after letting go (Section 7)
     if (camState.idleTime > 2.0) {
       const k = 1 - Math.exp(-1.4 * dt);
       camState.userYaw *= (1 - k);
@@ -49,22 +48,42 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
     camState.userZoom = clamp(camState.userZoom * (1 + zoomIn * 0.9 * dt), 0.55, 1.9);
   }
 
-  // Speed-driven framing (exact Section 7 values):
-  // Height drops 2.6 m -> 1.3 m, distance moves in 11 m -> 7 m, FOV widens 48 -> 66 deg.
-  const speedT = clamp((player.speed - 4) / 28, 0, 1);
   const asp = cam.aspect || 1.6;
   const phoneWide = asp < 0.85 ? mix(1.18, 1.0, clamp((asp - 0.42) / 0.43, 0, 1)) : 1.0;
 
-  const targetDist = mix(11.0, 7.0, speedT) * phoneWide * camState.userZoom;
-  const targetHeight = mix(2.6, 1.3, speedT);
-  const targetFov = mix(48, 66, speedT);
+  let targetDist, targetHeight, targetFov, sideBias, lookAhead, lookYOff, targetRoll;
+  if (player.mode === 'sleigh') {
+    const speedT = clamp((player.speed - 4) / 28, 0, 1);
+    targetDist = mix(11.0, 7.0, speedT) * phoneWide * camState.userZoom;
+    targetHeight = mix(2.6, 1.3, speedT);
+    targetFov = mix(48, 66, speedT);
+    sideBias = asp < 0.85 ? 0.34 : 0.42;
+    lookAhead = mix(2.4, 3.6, speedT);
+    lookYOff = asp < 0.85 ? 1.55 : 1.35;
+    targetRoll = reducedMotion ? 0 : clamp(-player.steerVisual * 0.055 * speedT - player.lateralSpeed * 0.004, -0.075, 0.075);
+  } else if (player.mode === 'skis') {
+    const speedT = clamp((player.speed - 3) / 24, 0, 1);
+    targetDist = mix(7.6, 5.6, speedT) * phoneWide * camState.userZoom;
+    targetHeight = mix(2.1, 1.25, speedT);
+    targetFov = mix(50, 64, speedT);
+    sideBias = asp < 0.85 ? 0.22 : 0.28;
+    lookAhead = mix(1.6, 3.2, speedT);
+    lookYOff = 1.25;
+    targetRoll = reducedMotion ? 0 : clamp(-player.steerVisual * 0.075 * speedT, -0.085, 0.085);
+  } else {
+    // On foot: calm, closer third-person framing
+    targetDist = 6.2 * phoneWide * camState.userZoom;
+    targetHeight = 1.9;
+    targetFov = 46;
+    sideBias = 0.16;
+    lookAhead = 1.1;
+    lookYOff = 1.35;
+    targetRoll = 0;
+  }
 
-  // Behind and to the sunlit (-X / right-rear) side, matching tundra-woodcut.jpg:
-  // lights the crimson scarf, red husky collars, and stretches all 6 huskies diagonally across the print.
-  const sideBias = asp < 0.85 ? 0.34 : 0.42;
+  const speedPitch = player.mode === 'foot' ? 0.10 : mix(0.05, -0.02, clamp((player.speed - 4) / 28, 0, 1));
   const targetYaw = wrapAngle(player.yaw + Math.PI + sideBias + camState.userYaw);
-  const targetPitch = clamp(0.02 + mix(0.05, -0.02, speedT) + camState.userPitch, -0.18, 1.15);
-  const targetRoll = reducedMotion ? 0 : clamp(-player.steerVisual * 0.055 * speedT - player.lateralSpeed * 0.004, -0.075, 0.075);
+  const targetPitch = clamp(0.02 + speedPitch + camState.userPitch, -0.18, 1.15);
 
   if (!camState.initialized) {
     camState.curYaw = targetYaw;
@@ -85,19 +104,16 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
     camState.curRoll += (targetRoll - camState.curRoll) * smoothK;
   }
 
-  // Focus ahead of the sleigh along the dog team so musher, scarf, 6 dogs, and ICE WALL compose like a woodcut
   const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
-  const lookAhead = mix(2.4, 3.6, speedT);
   const lookX = player.x + fx * lookAhead;
   const lookZ = player.z + fz * lookAhead;
-  const lookY = player.y + (asp < 0.85 ? 1.55 : 1.35);
+  const lookY = player.y + lookYOff;
 
   const cp = Math.cos(camState.curPitch);
   let px = lookX + Math.sin(camState.curYaw) * cp * camState.curDist;
   let pz = lookZ + Math.cos(camState.curYaw) * cp * camState.curDist;
   let py = lookY + Math.sin(camState.curPitch) * camState.curDist + camState.curHeight * 0.42;
 
-  // Never clip below the snow
   const floorY = h(px, pz) + 0.75;
   if (py < floorY) py = floorY;
 

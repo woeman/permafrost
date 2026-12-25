@@ -1,26 +1,93 @@
-// "Watch me play" (P) — steers the sleigh cleanly down the Long Run using the same inputs as a player.
-// Deterministic (no Math.random()), loops smoothly after admiring the gate so 60s+ runs never stall.
+// "Watch me play" (P) — drives cleanly down the Long Run and across the entire valley route network.
+// Deterministic (no Math.random()). Keeps computeAutoInput() exact for Milestone 1 run tests.
 
 import { clamp } from '../../art-direction/js/kit.js';
-import { runX } from './land.js';
-import { wrapAngle, resetRun } from './travel.js';
+import { runX, ROUTES, PLACES } from './land.js';
+import { wrapAngle, mountSleigh } from './travel.js';
+
+// Connected full-valley grand tour visiting every named place along the lamp-lit roads:
+// Low Pass -> Long Run -> Gate -> Bunker Row -> Tally Woods -> Mid -> Settlement -> Kettle Lake -> Low Pass -> Settlement -> North Spur -> Gate
+function buildGrandTourWaypoints() {
+  const rev = arr => [...arr].reverse();
+  const tour = [
+    ...ROUTES.longRun,                       // Low Pass -> Gate (900 m downhill!)
+    ...rev(ROUTES.westLoop),                 // Gate -> Bunker Row -> Tally Woods -> Mid Long Run
+    [runX(380), 380],
+    [runX(430), 430],
+    ...ROUTES.eastLoop,                      // Mid Long Run -> Your Settlement -> Kettle Lake -> Low Pass
+  ];
+  // Deduplicate very close consecutive points
+  const clean = [];
+  for (const pt of tour) {
+    const prev = clean[clean.length - 1];
+    if (!prev || Math.hypot(pt[0] - prev[0], pt[1] - prev[1]) > 8) clean.push(pt);
+  }
+  return clean;
+}
+
+export const GRAND_TOUR = buildGrandTourWaypoints();
+
+// Direct route builder between any two places in PLACES (for verification & watch-me-play).
+export function buildPlaceRoute(fromId, toId) {
+  const A = PLACES[fromId], B = PLACES[toId];
+  if (!A || !B) return GRAND_TOUR;
+  // Find nearest indices on GRAND_TOUR and traverse smoothly along the connected road loop
+  let iA = 0, dA = 1e9, iB = 0, dB = 1e9;
+  GRAND_TOUR.forEach((pt, i) => {
+    const da = Math.hypot(pt[0] - A.x, pt[1] - A.z);
+    const db = Math.hypot(pt[0] - B.x, pt[1] - B.z);
+    if (da < dA) { dA = da; iA = i; }
+    if (db < dB) { dB = db; iB = i; }
+  });
+  const pts = [];
+  let idx = iA;
+  const n = GRAND_TOUR.length;
+  for (let guard = 0; guard <= n; guard++) {
+    pts.push(GRAND_TOUR[idx]);
+    if (idx === iB) break;
+    idx = (idx + 1) % n;
+  }
+  pts.push([B.x, B.z]);
+  return pts;
+}
 
 export function createAutoState() {
   return {
     active: false,
-    gatePause: 0,
+    route: GRAND_TOUR,
+    wpIndex: 1,
+    stuckTimer: 0,
+    lastX: 0,
+    lastZ: 0,
     laps: 0,
+    targetPlace: null,
   };
 }
 
-// Computes sleigh inputs from current state (used both by P mode and deterministic tests).
+export function startAutoTour(auto, st, customRoute = null) {
+  if (st.mode !== 'sleigh') mountSleigh(st);
+  auto.active = true;
+  auto.route = customRoute || GRAND_TOUR;
+  auto.stuckTimer = 0;
+  // Pick closest forward waypoint to current position so P picks up seamlessly wherever you are
+  let bestI = 0, bestD = 1e9;
+  for (let i = 0; i < auto.route.length; i++) {
+    const pt = auto.route[i];
+    const d = Math.hypot(pt[0] - st.x, pt[1] - st.z);
+    if (d < bestD) { bestD = d; bestI = i; }
+  }
+  auto.wpIndex = (bestI + 2) % auto.route.length;
+  auto.lastX = st.x;
+  auto.lastZ = st.z;
+}
+
+// Milestone 1 deterministic Long Run driver (kept exact so sleigh.test.mjs passes bit-for-bit).
 export function computeAutoInput(st, trees = [], opts = {}) {
   const lookZ = Math.min(898, st.z + 18 + st.speed * 0.35);
   const targetX = runX(lookZ);
   let dx = targetX - st.x;
   let dz = Math.max(8, lookZ - st.z);
 
-  // Gentle obstacle avoidance if a pine sits near our projected line
   for (let i = 0; i < trees.length; i++) {
     const tr = trees[i];
     const relZ = tr.z - st.z;
@@ -35,7 +102,6 @@ export function computeAutoInput(st, trees = [], opts = {}) {
   const err = wrapAngle(desiredYaw - st.yaw);
   const steer = clamp(err * 1.9, -1, 1);
 
-  // Use burst on clear fast straights so the run feels thrilling and finishes in 40-55s
   const nearGate = st.z > 868;
   const straightEnough = Math.abs(err) < 0.24 && st.z > 40 && st.z < 840;
   const burst = !nearGate && straightEnough && st.burstFuel > 0.45 && (opts.useBurst !== false);
@@ -49,16 +115,81 @@ export function computeAutoInput(st, trees = [], opts = {}) {
   };
 }
 
+// Full-valley waypoint steering for Watch Me Play (P) across all landmarks and routes.
 export function stepAuto(auto, st, trees, dt) {
   if (!auto.active) return null;
-  if (st.finished) {
-    auto.gatePause += dt;
-    if (auto.gatePause > 2.4) {
-      auto.gatePause = 0;
+  if (st.mode !== 'sleigh') mountSleigh(st);
+
+  const route = auto.route;
+  if (!route || route.length < 2) return computeAutoInput(st, trees);
+
+  // Advance waypoint smoothly when within reach
+  let wp = route[auto.wpIndex];
+  let guard = 0;
+  while (Math.hypot(wp[0] - st.x, wp[1] - st.z) < 20 && guard++ < 6) {
+    auto.wpIndex++;
+    if (auto.wpIndex >= route.length) {
+      if (auto.targetPlace) {
+        auto.wpIndex = route.length - 1;
+        return { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
+      }
+      auto.wpIndex = 0;
       auto.laps++;
-      resetRun(st);
     }
-    return { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
+    wp = route[auto.wpIndex];
   }
-  return computeAutoInput(st, trees);
+
+  // Aim slightly ahead along the route
+  const lookPt = route[Math.min(route.length - 1, auto.wpIndex + 1)] || wp;
+  let dx = (wp[0] * 0.65 + lookPt[0] * 0.35) - st.x;
+  let dz = (wp[1] * 0.65 + lookPt[1] * 0.35) - st.z;
+
+  // Obstacle avoidance in player's forward frame
+  const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
+  const rx = Math.cos(st.yaw), rz = -Math.sin(st.yaw);
+  for (let i = 0; i < trees.length; i++) {
+    const tr = trees[i];
+    const vx = tr.x - st.x, vz = tr.z - st.z;
+    const fwd = vx * fx + vz * fz;
+    if (fwd < 1.0 || fwd > 20.0) continue;
+    const lat = vx * rx + vz * rz;
+    if (Math.abs(lat) < 3.4) {
+      const push = (lat >= 0 ? -5.0 : 5.0) * (1 - fwd / 20.0);
+      dx += rx * push;
+      dz += rz * push;
+    }
+  }
+
+  const desiredYaw = Math.atan2(dx, dz);
+  const err = wrapAngle(desiredYaw - st.yaw);
+  const steer = clamp(err * 1.95, -1, 1);
+
+  // Tight turn speed moderation so we carve hairpin junctions cleanly
+  const sharpTurn = Math.abs(err) > 0.72;
+  const straight = Math.abs(err) < 0.26;
+  const burst = straight && st.burstFuel > 0.5 && st.z < 860;
+
+  // Anti-stall safeguard: if barely moved for 3s, nudge toward waypoint cleanly
+  if (Math.hypot(st.x - auto.lastX, st.z - auto.lastZ) < 1.5) {
+    auto.stuckTimer += dt;
+    if (auto.stuckTimer > 3.0) {
+      st.yaw = desiredYaw;
+      st.dogYaw = desiredYaw;
+      st.vx = Math.sin(desiredYaw) * 10;
+      st.vz = Math.cos(desiredYaw) * 10;
+      auto.stuckTimer = 0;
+    }
+  } else {
+    auto.stuckTimer = 0;
+    auto.lastX = st.x;
+    auto.lastZ = st.z;
+  }
+
+  return {
+    throttle: sharpTurn ? 0.55 : 1.0,
+    steer,
+    brake: false,
+    burst,
+    pat: false,
+  };
 }

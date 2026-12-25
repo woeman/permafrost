@@ -59,6 +59,16 @@ html, body {
   touch-action: none;
 }
 
+/* [P] Printer's ink roller wipe on Day / Night / Storm sheet changes */
+#ink-roller {
+  position: fixed;
+  inset: 0;
+  background: var(--ink);
+  pointer-events: none;
+  z-index: 40;
+  will-change: transform;
+}
+
 /* Torn strips of cream paper pasted at the edges — no glass, glows, gradients, or rounded app cards */
 .strip {
   position: fixed;
@@ -122,6 +132,7 @@ html, body {
   width: min(560px, calc(100vw - 32px));
   padding: 12px 18px;
   pointer-events: auto;
+  z-index: 15;
 }
 #speech-name {
   font-family: "IM Fell English", Georgia, serif;
@@ -139,27 +150,27 @@ html, body {
   color: var(--deep);
 }
 
-/* Keyboard-driven pause menu with thick ink bracket selection */
 #strip-menu {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(340px, calc(100vw - 32px));
+  width: min(350px, calc(100vw - 32px));
   padding: 18px 20px;
   pointer-events: auto;
-  z-index: 20;
+  z-index: 25;
 }
-#strip-menu h2 {
+#strip-menu h2,
+#strip-map h2 {
   font-family: "IM Fell English", Georgia, serif;
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 400;
   margin: 0 0 10px 0;
   border-bottom: 2px solid var(--ink);
-  padding-bottom: 6px;
+  padding-bottom: 5px;
 }
 #menu-list {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 .menu-item {
   appearance: none;
@@ -181,14 +192,39 @@ html, body {
   padding-left: 14px;
 }
 .menu-keys {
-  margin-top: 12px;
+  margin-top: 10px;
   padding-top: 8px;
   border-top: 1px solid var(--ink);
   font-size: 14px;
   color: var(--deep);
 }
 
-/* Touch controls: shown only on coarse pointers (phones/tablets) */
+/* Printed valley map (M): ink on paper, showing only where you've been */
+#strip-map {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(680px, calc(100vw - 24px));
+  padding: 14px 16px;
+  pointer-events: auto;
+  z-index: 24;
+}
+#map-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--paper);
+}
+#map-foot {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--deep);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Touch controls: shown only on coarse pointers */
 #touch-ui {
   position: fixed;
   inset: 0;
@@ -196,9 +232,7 @@ html, body {
   display: none;
   z-index: 10;
 }
-@media (pointer: coarse) {
-  #touch-ui { display: block; }
-}
+@media (pointer: coarse) { #touch-ui { display: block; } }
 #touch-pad {
   position: fixed;
   left: 18px;
@@ -251,6 +285,7 @@ html, body {
 </head>
 <body>
 <canvas id="game-canvas" aria-label="Permafrost three-block print view"></canvas>
+<div id="ink-roller" hidden aria-hidden="true"></div>
 
 <div id="strip-errand" class="strip">Down the Long Run</div>
 <div id="strip-time" class="strip" aria-label="Day">
@@ -268,22 +303,30 @@ html, body {
   <div id="speech-hint">E to continue</div>
 </div>
 
+<div id="strip-map" class="strip" hidden role="dialog" aria-label="Valley map">
+  <h2>The Valley</h2>
+  <canvas id="map-canvas" width="640" height="420"></canvas>
+  <div id="map-foot"><span>Only explored snow is printed.</span><span>M or Esc to close</span></div>
+</div>
+
 <div id="strip-menu" class="strip" hidden role="dialog" aria-label="Paused">
   <h2>Permafrost</h2>
   <div id="menu-list">
     <button class="menu-item selected" data-action="resume">Keep going</button>
+    <button class="menu-item" data-action="map">Open map (M)</button>
     <button class="menu-item" data-action="restart">Run from the Low Pass (R)</button>
     <button class="menu-item" data-action="auto">Watch me play (P)</button>
+    <button class="menu-item" data-action="mood">Weather: day</button>
     <button class="menu-item" data-action="lines">Print lines: Full print</button>
   </div>
-  <div class="menu-keys">W A S D steer · Shift burst · Space brake · I J K L camera · U O zoom · E pat</div>
+  <div class="menu-keys">W A S D move · F sleigh/skis · C call dogs · M map · I J K L camera · U O zoom · E act</div>
 </div>
 
 <div id="touch-ui">
   <div id="touch-pad" aria-label="Steer"><div id="touch-knob"></div></div>
   <div id="touch-buttons">
     <button id="touch-burst" class="touch-btn" type="button">Burst</button>
-    <button id="touch-act" class="touch-btn" type="button">Pat</button>
+    <button id="touch-act" class="touch-btn" type="button">Act</button>
   </div>
 </div>
 

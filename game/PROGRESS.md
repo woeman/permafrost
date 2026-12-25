@@ -5,7 +5,7 @@ Branch: `gemini/first-playable`
 ## Milestones
 
 - [x] **Milestone 1. The sleigh** — The Long Run from the Low Pass to the gate, husky sleigh, drift, three jumps, pines, lamps, two bunkers, ICE WALL, camera, snow spray, scarf.
-- [ ] **Milestone 2. The valley** — Full streamed valley, on foot, skis (`F`), call dogs (`C`), day/night/storm with ink roller wipe, printed map (`M`), twelve small finds.
+- [x] **Milestone 2. The valley** — Full streamed valley, on foot, skis (`F`), call dogs (`C`), day/night/storm with ink roller wipe, printed map (`M`), twelve small finds.
 - [ ] **Milestone 3. The trades** — Eight trades (levels 1–40), hidden Noticing, pack, Tally Woods & Kettle Lake gathering, cooking at fire, three neighbours, saving.
 - [ ] **Milestone 4. The settlement** — Nine build steps (`B`), ring grid, costs, living buildings, camp lamps dimming on the hill, hands arriving.
 - [ ] **Milestone 5. Bunker Row and the gate** — Five residents, underground homes, fifteen errands, camp & workers, gate list & red ribbon, `words.test.mjs`.
@@ -18,24 +18,35 @@ Branch: `gemini/first-playable`
 ## Milestone 1 Verification
 
 - `node --check game/js/*.js`: passed on all 10 files.
-- `node --test game/tests/*.test.mjs`: 3/3 passed (`land.test.mjs` max height step <= 0.35 m across Long Run & valley; `sleigh.test.mjs` exact deterministic finish time **42.77 s**, peak downhill speed **38.0 m/s**, all **3 jumps** cleared, sleigh never sinks or floats beyond 0.15 m against `h(x, z)`).
-- Forbidden pattern grep (`BoxGeometry|NearestFilter|flatShading: *true|Math\.round\(h\(|TextureLoader` in `game/js`): 0 matches.
-- `red` / `redD` audit: every use (`player scarf (neck)`, `trailing scarf`, `husky collars`) documented in `game/js/red.js`.
+- `node --test game/tests/*.test.mjs`: 3/3 passed (deterministic Long Run finish **42.77 s**, peak **38.0 m/s**, all **3 jumps** cleared, height within 0.15 m of `h`).
+- Forbidden pattern grep: 0 matches. Every `red` documented in `game/js/red.js`.
 - Headless Chrome (Apple M2 Metal GPU):
-  - **Computer (1440×900)**: `fps: 60`, `calls: 75` (≤ 260), `tris: 726,574` (≤ 1,200,000), `maxPauseMs: 17 ms` (≤ 50 ms), `errors: 0`, no horizontal scroll.
-  - **Phone (390×844)**: `fps: 60`, `calls: 64` (≤ 140), `tris: 322,386` (≤ 450,000), `maxPauseMs: 17 ms` (≤ 50 ms), `errors: 0`, no horizontal scroll.
-  - Moving within 1.2 s of page load with no menu; `I J K L` and `U O` camera controls verified; keyboard-only pause menu (`Esc` / `W` `S` / `E`) verified; `P` watch-me-play ran continuously for >62 s without stalling, clearing all 3 jumps, reaching the gate, looping cleanly, with 0 visible words on screen while running.
-- Screenshots (`game/shots/m1-computer.png`, `game/shots/m1-phone.png`) compared beside `art-direction/stills/tundra-woodcut.jpg`:
-  - **Honest comparison:** Because the gameplay chase camera sits further behind the sleigh than the showcase still's side-on view, the six huskies overlap slightly in silhouette so individual red collars read less distinctly than in `tundra-woodcut.jpg`, and at mid-run distance the ICE WALL's vertical ribs and tally marks sit smaller on the horizon until the lower half of the descent.
+  - **Computer (1440×900)**: `fps: 60`, `calls: 75` (≤ 260), `tris: 726,574` (≤ 1,200,000), `maxPauseMs: 17 ms`, `errors: 0`.
+  - **Phone (390×844)**: `fps: 60`, `calls: 64` (≤ 140), `tris: 322,386` (≤ 450,000), `maxPauseMs: 17 ms`, `errors: 0`.
+- Screenshots (`game/shots/m1-computer.png`, `game/shots/m1-phone.png`) vs `art-direction/stills/tundra-woodcut.jpg`:
+  - **Honest comparison:** Because the chase camera sits further behind the sleigh than the showcase still's side-on view, the six huskies overlap slightly in silhouette so individual red collars read less distinctly than in `tundra-woodcut.jpg`, and at mid-run distance the ICE WALL's vertical ribs and tally marks sit smaller on the horizon until the lower half of the descent.
+
+## Milestone 2 Verification
+
+- `node --check game/js/*.js`: passed on all files.
+- `node --test game/tests/*.test.mjs`: 5/5 passed — heightfield `h(x, z)` has no step > 0.35 m across 0.25 m samples over the entire 2.4 × 1.6 km valley; all lit routes have lamps every ~13 m; watch-me-play drove cleanly between every major landmark (`lowPass -> gate -> bunkerRow -> tallyWoods -> settlement -> kettleLake -> lowPass`) with zero falling through; skis, walking on foot, calling dogs (`C`), and 16-minute day/night/storm schedule all verified; Milestone 1 deterministic run still passes untouched.
+- Forbidden pattern grep (`BoxGeometry|NearestFilter|flatShading: *true|Math\.round\(h\(|TextureLoader` in `game/js`): 0 matches.
+- `red` / `redD` audit: every use (`player scarf (neck)`, `trailing scarf`, `husky collars`, `settlement campfire` under `[P] redFire`) documented in `game/js/red.js`.
+- Headless Chrome (Apple M2 Metal GPU):
+  - **Computer (1440×900)**: `fps: 60`, `calls: 80–94` (≤ 260), `tris: 585k–920k` (≤ 1,200,000), `maxPauseMs: 17 ms` (≤ 50 ms), `errors: 0`, no horizontal scroll.
+  - **Phone (390×844)**: `fps: 60`, `calls: 82` (≤ 140), `tris: 328,582` (≤ 450,000), `maxPauseMs: 17 ms` (≤ 50 ms), `errors: 0`, no horizontal scroll.
+  - Verified `F` swap (sleigh → skis → foot), `C` call dogs, `I J K L` and `U O` across travel modes, `M` printed ink-on-paper map showing only explored snow, `Night` & `Storm` moods + 0.6 s ink roller wipe, and 60 s continuous watch-me-play across the valley (`Mid Run -> Gate -> Bunker Row -> Tally Woods -> Mid Junction`) with 0 words on screen and 0 stalls.
+- Screenshots (`game/shots/m2-computer.png`, `game/shots/m2-phone.png`) vs `art-direction/stills/tundra-night.jpg`:
+  - **Honest comparison:** Because at most four white point lights are pooled onto the nearest lamps at night, the sleigh's bow lantern pool spreads slightly wider and softer than the tight round pools under the lamp posts in `tundra-night.jpg`, and distant roadside lamps beyond the four closest show only their bright paper globe without a snow pool until you approach.
 
 ## Tuning Notes
 
-- `game/js/travel.js`: tuned `accelToCruise: 6.8`, `gravity: 11.2`, `airGravity: 13.5`, and speed-dependent drag so the sleigh reaches 16 m/s cruise in ~2.5 s, cruises at 24–26 m/s at full throttle, peaks at 38 m/s downhill with burst, launches cleanly off all 3 crests via physical downward-curvature lift-off, and finishes the 900 m winding run deterministically in 42.77 s.
-- `game/js/world.js`: instanced the six articulated huskies (`dog`, `dogUp`, `dogLo`) into 3 `InstancedMesh` groups (cutting ~150 draw calls across passes) while preserving individual gaits and habits.
+- `game/js/land.js`: widened Kettle Lake's shoreline blend (`smooth(54, 136, dLake)`, floor `18.0 m`) so the shoreline stays smoothly below the 0.35 m / 0.25 m slope test everywhere.
+- `game/js/world.js`: spatial 120 m chunk streaming builds at most 1 chunk per frame and updates pooled `InstancedMesh` counts within a 195–260 m radius so nothing pops within 60 m and longest frame pause stays at 17 ms.
 
 ## What's Left
 
-- Milestone 2: full streamed valley, walking & skiing (`F` swap, `C` call dogs), day/night/storm cycle with ink roller wipe, printed map (`M`), and the twelve small finds.
+- Milestone 3: eight trades (levels 1–40) + hidden Noticing, pack, Tally Woods & Kettle Lake gathering, cooking at fire, three teaching neighbours, and full save/load testing (`rules.test.mjs`).
 
 ## Ideas for the Owner
 

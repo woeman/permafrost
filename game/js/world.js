@@ -1,23 +1,27 @@
-// Three-Block Print 3D world builder & per-frame updater (Milestone 1: the Long Run).
-// Reuses art-direction/js/ models, Kit shapes, sky, specks, and Painter without modifying art-direction/.
+// Three-Block Print 3D world builder, chunk streamer, weather switcher, and per-frame updater.
+// Reuses art-direction/js/ models, Kit shapes, sky, specks, MOODS, and Painter without modifying art-direction/.
 
 import {
   THREE, TAU, Kit, place, clamp, mix, smooth, hash, noise,
   ball, cyl, ring, tube, ex, arch, turned, E, solid,
 } from '../../art-direction/js/kit.js';
 import { get } from '../../art-direction/js/models.js';
-import { STYLES, sky, specks } from '../../art-direction/js/styles.js';
+import { STYLES, MOODS, sky, specks } from '../../art-direction/js/styles.js';
 import {
-  h, normalAt, pathDist, VALLEY, RUN_BUNKERS, RUN_CURIOS,
-  buildRunTrees, buildRunLamps, buildRunRocks,
+  h, normalAt, pathDist, isOnLake, VALLEY, PLACES, BUNKERS, SMALL_FINDS,
+  CHUNK_SIZE, buildRunTrees, buildAllLamps, buildRunRocks, buildCampSheds, generateChunk,
 } from './land.js';
+import { PROPOSALS } from './open.js';
 
 export const DAY = STYLES.find(s => s.id === 'woodcut');
+export const NIGHT = MOODS.night;
+export const STORM = MOODS.storm;
+export const MOOD_STYLES = { day: DAY, night: NIGHT, storm: STORM };
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
 
-// Instanced 6-dog pack (3 draw calls total instead of 54!) preserving full articulated runner() gait.
+// Instanced 6-dog pack (3 draw calls total instead of 54!) preserving full articulated gait.
 function makeDogPack(scene, style, lod, count = 6) {
   const bodies = get('dog', lod).build(style, { count });
   const upLegs = get('dogUp', lod).build(style, { count: count * 4 });
@@ -26,20 +30,13 @@ function makeDogPack(scene, style, lod, count = 6) {
 
   const legOffsets = [];
   for (const f of [1, -1]) {
-    for (const s of [1, -1]) {
-      legOffsets.push({ f, s, x: s * 0.088, y: 0.58, z: f * 0.27 });
-    }
+    for (const s of [1, -1]) legOffsets.push({ f, s, x: s * 0.088, y: 0.58, z: f * 0.27 });
   }
 
-  const mDog = new THREE.Matrix4();
-  const mRig = new THREE.Matrix4();
-  const mBody = new THREE.Matrix4();
-  const mUp = new THREE.Matrix4();
-  const mLo = new THREE.Matrix4();
-  const qTmp = new THREE.Quaternion();
-  const eTmp = new THREE.Euler(0, 0, 0, 'YXZ');
-  const pTmp = V();
-  const sOne = V(1, 1, 1);
+  const mDog = new THREE.Matrix4(), mRig = new THREE.Matrix4(), mBody = new THREE.Matrix4();
+  const mUp = new THREE.Matrix4(), mLo = new THREE.Matrix4();
+  const qTmp = new THREE.Quaternion(), eTmp = new THREE.Euler(0, 0, 0, 'YXZ');
+  const pTmp = V(), sOne = V(1, 1, 1);
 
   function setGroupMatrix(group, idx, mat) {
     for (const c of group.children) c.setMatrixAt(idx, mat);
@@ -47,15 +44,16 @@ function makeDogPack(scene, style, lod, count = 6) {
 
   return {
     update(dogs, player, t) {
-      const gallopAmp = clamp(player.speed / 12, 0, 1.05);
-      const scramble = !player.grounded ? 1.0 : (player.landingBurst > 0.2 ? 0.65 : 0);
+      const teamSpeed = player.mode === 'sleigh' ? player.speed : player.sleigh.speed;
+      const gallopAmp = clamp(teamSpeed / 12, 0, 1.05);
+      const scramble = (player.mode === 'sleigh' && !player.grounded) ? 1.0 : (player.landingBurst > 0.2 ? 0.65 : 0);
 
       for (let i = 0; i < dogs.length; i++) {
         const d = dogs[i];
         const campAvoid = d.habit === 'avoidsCamp' ? 0.12 : 0;
         const lookYaw = d.lookBack * (d.side > 0 ? 1.85 : -1.85);
         const shakeRoll = d.shake * Math.sin(t * 36 + i) * 0.28;
-        const rate = mix(0.8, 3.6, clamp(player.speed / 30, 0, 1)) * (d.habit === 'bouncy' ? 1.08 : 1.0);
+        const rate = mix(0.8, 3.6, clamp(teamSpeed / 30, 0, 1)) * (d.habit === 'bouncy' ? 1.08 : 1.0);
         const amp = Math.max(gallopAmp, scramble * 0.85);
         const phase = (t + d.phase) * rate * TAU;
 
@@ -99,8 +97,7 @@ function makeDogPack(scene, style, lod, count = 6) {
   };
 }
 
-// Copied & adapted from art-direction/js/scenes.js: streaming red scarf (recorded in red.js).
-// Uses MeshBasicMaterial-free vertex-lit solid with bright outward normals so it always prints bold crimson red.
+// Streaming red scarf (recorded in red.js).
 function makeScarf(style, parent, at, len = 1.55) {
   const n = 14;
   const g = new THREE.PlaneGeometry(1, 1, 1, n);
@@ -117,14 +114,13 @@ function makeScarf(style, parent, at, len = 1.55) {
   return (t, speed, steer) => {
     const spd = clamp(speed / 24, 0.15, 1.5);
     const freq = 4.5 + spd * 7.5;
-    const stretch = mix(0.75, 1.18, clamp(speed / 30, 0, 1));
+    const stretch = mix(0.68, 1.18, clamp(speed / 30, 0, 1));
     for (let i = 0; i <= n; i++) {
       const u = i / n;
-      const droop = (1 - clamp(speed / 12, 0, 1)) * -0.32 * u * u;
-      const y = 0.08 * u + droop + Math.sin(u * 7 - t * freq) * (0.07 + 0.08 * spd) * u;
-      const x = Math.sin(u * 5 - t * (freq * 0.72)) * (0.06 + 0.07 * spd) * u - steer * 0.3 * u * u;
+      const droop = (1 - clamp(speed / 10, 0, 1)) * -0.35 * u * u;
+      const y = 0.08 * u + droop + Math.sin(u * 7 - t * freq) * (0.06 + 0.08 * spd) * u;
+      const x = Math.sin(u * 5 - t * (freq * 0.72)) * (0.05 + 0.07 * spd) * u - steer * 0.3 * u * u;
       for (let s = 0; s < 2; s++) {
-        // Slightly angled ribbon faces up-and-sunward so crimson red always catches light like tundra-woodcut.jpg
         a.setXYZ(i * 2 + s, x + (s ? 0.035 : -0.035), y + (s ? 0.095 : -0.095) * (1 - u * 0.18), -u * len * stretch);
       }
     }
@@ -133,18 +129,17 @@ function makeScarf(style, parent, at, len = 1.55) {
   };
 }
 
-// Single seamless rolling snowfield sheet spanning right from the runners out to the ICE WALL & horizon.
-// Snapped to coarse world increments so vertices never crawl when still; zero seams!
+// Single seamless rolling snowfield sheet following the player across the whole 2.4 x 1.6 km valley.
 function makeGround(scene, style, isPhone) {
-  const dx0 = isPhone ? 2.4 : 1.35;
-  const dz0 = isPhone ? 3.2 : 1.8;
+  const dx0 = isPhone ? 2.6 : 1.45;
+  const dz0 = isPhone ? 3.2 : 1.85;
   const xs = [];
-  for (let x = 0, s = dx0; x < 980; s *= x < 60 ? 1.12 : 1.24) { xs.push(x); x += s; }
+  for (let x = 0, s = dx0; x < 1050; s *= x < 60 ? 1.13 : 1.25) { xs.push(x); x += s; }
   const xRow = [...xs.slice(1).reverse().map(v => -v), ...xs];
   const zs = [];
-  for (let z = 0, s = dz0; z < 1050; s *= z < 110 ? 1.07 : 1.18) { zs.push(z); z += s; }
+  for (let z = 0, s = dz0; z < 1050; s *= z < 100 ? 1.09 : 1.2) { zs.push(z); z += s; }
   const zBack = [];
-  for (let z = dz0, s = dz0 * 1.15; z < 240; s *= 1.25) { zBack.push(-z); z += s; }
+  for (let z = dz0, s = dz0 * 1.15; z < 480; s *= 1.24) { zBack.push(-z); z += s; }
   const zRow = [...zBack.reverse(), ...zs];
 
   const nx = xRow.length, nz = zRow.length;
@@ -169,7 +164,7 @@ function makeGround(scene, style, isPhone) {
   mesh.frustumCulled = false;
   scene.add(mesh);
 
-  const A = style.colour('snow'), B = style.colour('snowD');
+  const A = style.colour('snow'), B = style.colour('snowD'), ICE = style.colour('ice');
   let lastBX = null, lastBZ = null;
   const snapX = dx0 * 3, snapZ = dz0 * 3;
 
@@ -189,12 +184,16 @@ function makeGround(scene, style, isPhone) {
         P[k * 3] = wx; P[k * 3 + 1] = wy; P[k * 3 + 2] = wz;
         const [nx0, ny0, nz0, gx, gz] = normalAt(wx, wz, 0.55);
         N[k * 3] = nx0; N[k * 3 + 1] = ny0; N[k * 3 + 2] = nz0;
-        // Groomed Long Run prints clean bare paper; only steeper distant hills pick up soft slate shade
-        const onPath = 1 - smooth(6.0, 14.0, pathDist(wx, wz));
-        const slopeShade = clamp(0.05 + Math.hypot(gx, gz) * 0.5, 0, 0.42) * (1 - onPath);
-        Cc[k * 3] = mix(A.r, B.r, slopeShade);
-        Cc[k * 3 + 1] = mix(A.g, B.g, slopeShade);
-        Cc[k * 3 + 2] = mix(A.b, B.b, slopeShade);
+        if (isOnLake(wx, wz)) {
+          // Kettle Lake ice prints crisp light slate-grey
+          Cc[k * 3] = ICE.r * 0.92; Cc[k * 3 + 1] = ICE.g * 0.92; Cc[k * 3 + 2] = ICE.b * 0.92;
+        } else {
+          const onPath = 1 - smooth(5.5, 13.5, pathDist(wx, wz));
+          const slopeShade = clamp(0.05 + Math.hypot(gx, gz) * 0.5, 0, 0.42) * (1 - onPath);
+          Cc[k * 3] = mix(A.r, B.r, slopeShade);
+          Cc[k * 3 + 1] = mix(A.g, B.g, slopeShade);
+          Cc[k * 3 + 2] = mix(A.b, B.b, slopeShade);
+        }
       }
     }
     g.attributes.position.needsUpdate = true;
@@ -203,10 +202,10 @@ function makeGround(scene, style, isPhone) {
   };
 }
 
-// Copied & adapted from wall() in art-direction/js/scenes.js — spanning the full northern horizon.
+// The ICE WALL across the full northern horizon, with the Gate, tally marks, towers, and inward searchlights.
 function makeWall(scene, style, isPhone) {
-  const W = 960, H = 74;
-  const nx = isPhone ? 84 : 180, ny = isPhone ? 10 : 20;
+  const W = 1280, H = 74;
+  const nx = isPhone ? 88 : 184, ny = isPhone ? 10 : 20;
   const G = new THREE.Group();
 
   const face = (x, y) => {
@@ -214,9 +213,9 @@ function makeWall(scene, style, isPhone) {
     const rib = Math.abs(Math.sin(x * 0.08 + noise(x * 0.025, 2) * 5)) * 6.2
               + Math.abs(Math.sin(x * 0.24 + 1.3 + v)) * 2.4
               + noise(x * 0.4, y * 0.06) * 2.4;
-    return -(x * x * 0.00018) - rib - (1 - v) * 7 + noise(x * 0.04, y * 0.08) * 4;
+    return -(x * x * 0.00012) - rib - (1 - v) * 7 + noise(x * 0.04, y * 0.08) * 4;
   };
-  const top = x => H * (0.86 + 0.18 * noise(x * 0.035, 9) + 0.12 * noise(x * 0.18, 4)) + smooth(180, 750, Math.abs(x)) * 28;
+  const top = x => H * (0.86 + 0.18 * noise(x * 0.035, 9) + 0.12 * noise(x * 0.18, 4)) + smooth(180, 900, Math.abs(x)) * 28;
   const a = style.colour('ice'), b = style.colour('iceD'), s = style.colour('snow');
 
   const g = new THREE.PlaneGeometry(W * 2, 1, nx, ny + 2);
@@ -230,7 +229,6 @@ function makeWall(scene, style, isPhone) {
     let z = face(x, y);
     if (j < 2) z += (2 - j) * 11;
     p.setXYZ(i, x, j < 2 ? top(x) + (j ? 0.6 : -1) : y - 6, z);
-    // Bold vertical ice contrast so slate glacier ribs read clearly even from the Low Pass
     const ribDark = smooth(0.25, 0.78, Math.abs(Math.sin(x * 0.075 + noise(x * 0.02, 2) * 4)));
     const q = clamp(v * 0.85 - ribDark * 0.45 + (noise(x * 0.14, y * 0.08) - 0.5) * 0.65);
     const S = j <= 2 ? 1 : smooth(0.92, 1, v) * 0.8;
@@ -246,8 +244,6 @@ function makeWall(scene, style, isPhone) {
 
   const k = new Kit();
   const f = (x, y) => Math.min(face(x, y), face(x - 1.5, y), face(x + 1.5, y)) - 0.5;
-
-  // The Gate: arched stonework, iron backing, gold bars, and the bell-with-keyhole emblem
   const gz = -13;
   const hollow = (sh, r, hh) => {
     const q = new THREE.Path();
@@ -268,10 +264,9 @@ function makeWall(scene, style, isPhone) {
     k.add('iron', turned([[1.3, 0], [0.8, 0.8], [0, 1.6]], 8), { p: [sgn * 11.6, 16.7, gz - 5.4] });
   }
 
-  // House-tall tally marks in fives carved across the ice face
   const tallies = [
-    [-260, 29], [-200, 25], [-145, 31], [-98, 24], [-54, 26],
-    [48, 25], [96, 30], [148, 24], [204, 28], [262, 25],
+    [-340, 26], [-260, 29], [-200, 25], [-145, 31], [-98, 24], [-54, 26],
+    [48, 25], [96, 30], [148, 24], [204, 28], [262, 25], [340, 27],
   ];
   tallies.forEach(([x, y], n) => {
     for (let i = 0; i < 4; i++) {
@@ -288,19 +283,14 @@ function makeWall(scene, style, isPhone) {
     }
   });
 
-  // Bell-roofed watchtowers crowning the wall
   const T = get('tower', 'lo');
-  const spots = [-520, -340, -185, -88, -34, 34, 88, 185, 340, 520];
-  for (const x of spots) {
-    k.use(T, { p: [x, top(x) - 5, face(x, H) + 6], s: 2.3 });
-  }
+  const spots = [-700, -500, -340, -185, -88, -34, 34, 88, 185, 340, 500, 700];
+  for (const x of spots) k.use(T, { p: [x, top(x) - 5, face(x, H) + 6], s: 2.3 });
   G.add(k.build(style, { shadow: false }));
 
-  // Searchlights sweeping inward (layer 1 so they are never outlined)
   const lc = style.colour('lamp').clone();
   lc.multiplyScalar(1 / Math.max(lc.r, lc.g, lc.b));
-  const beamSpots = [-185, -88, -34, 34, 88, 185];
-  const beams = beamSpots.map(x => {
+  const beams = [-340, -185, -88, 88, 185, 340].map(x => {
     const L = 190;
     const q = new THREE.CylinderGeometry(0.8, 13, L, 10, 1, true);
     q.translate(0, -L / 2, 0);
@@ -329,37 +319,143 @@ function makeWall(scene, style, isPhone) {
   return G;
 }
 
-// Two small inexplicable roadside curiosities (built strictly from Kit curved shapes — no cubes!).
-function makeCurios(scene, style) {
+// Sculpted landmark set-pieces: Kettle Lake drying racks, Tally Woods timber stacks, and the Camp on the ridge.
+function makeLandmarks(scene, style, isPhone) {
+  const lod = isPhone ? 'lo' : 'hi';
   const k = new Kit();
-  for (const c of RUN_CURIOS) {
-    const y = h(c.x, c.z);
-    if (c.id === 'mailbox') {
-      const mk = new Kit();
-      mk.add('wood', tube([[0, -0.3, 0], [0.03, 0.55, 0.02], [0.01, 1.25, 0]], 0.065, 8, 6));
-      mk.add('wood2', ex(arch(0.36, 0.34), 0.62, { bevel: 0.03, n: 8 }), { p: [0.01, 1.22, 0] });
-      mk.add('snow', ball(0.24, 8), { p: [0.01, 1.56, 0], s: [0.95, 0.32, 1.45] });
-      mk.add('iron', tube([[0.21, 1.32, 0.1], [0.22, 1.72, 0.1]], 0.016, 4, 5));
-      mk.add('gold', ex(arch(0.16, 0.14), 0.03, { n: 5 }), { p: [0.22, 1.66, 0.16], r: [0, Math.PI / 2, 0] });
-      k.use(mk, { p: [c.x, y, c.z], r: [0, c.ry, 0] });
-    } else {
-      const sk = new Kit();
-      sk.add('x', solid([
+
+  // Kettle Lake drying racks & jetty (-440, 360)
+  const lx = PLACES.kettleLake.x + 36, lz = PLACES.kettleLake.z + 24, ly = h(lx, lz);
+  for (let r = 0; r < 2; r++) {
+    const ox = lx + r * 5.2, oz = lz - r * 3.8, oy = h(ox, oz);
+    k.add('wood', cyl(0.08, 0.1, 2.6, 6), { p: [ox - 1.8, oy + 1.1, oz] });
+    k.add('wood', cyl(0.08, 0.1, 2.6, 6), { p: [ox + 1.8, oy + 1.1, oz] });
+    k.add('wood2', cyl(0.065, 0.065, 4.1, 6), { p: [ox, oy + 2.25, oz], r: [0, 0, Math.PI / 2] });
+    for (let f = -2; f <= 2; f++) {
+      k.add('rock', turned([[0, 0], [0.09, 0.14], [0.11, 0.35], [0.05, 0.56], [0, 0.62]], 6), {
+        p: [ox + f * 0.68, oy + 1.5, oz], s: [0.5, 1, 1],
+      });
+    }
+  }
+  // Wooden pier jutting slightly onto Kettle Lake ice
+  const px = PLACES.kettleLake.x + 48, pz = PLACES.kettleLake.z, py = h(px, pz);
+  for (let i = 0; i < 6; i++) {
+    k.add('wood2', new THREE.CapsuleGeometry(0.18, 2.5, 2, 6), { p: [px - i * 1.1, py + 0.18, pz], r: [Math.PI / 2, 0, 0] });
+  }
+
+  // Tally Woods felled timber stack & chopping stumps (340, 360)
+  const wx = PLACES.tallyWoods.x, wz = PLACES.tallyWoods.z, wy = h(wx, wz);
+  for (let i = 0; i < 7; i++) {
+    k.add('wood2', cyl(0.22, 0.24, 3.6, 7), {
+      p: [wx + 4 + (i % 3) * 0.48, wy + 0.22 + Math.floor(i / 3) * 0.38, wz + 2],
+      r: [Math.PI / 2, 0, 0.2],
+    });
+  }
+  for (const [dx, dz] of [[-4, -2], [2, -5], [-2, 6]]) {
+    k.add('wood', cyl(0.36, 0.45, 0.72, 8), { p: [wx + dx, h(wx + dx, wz + dz) + 0.25, wz + dz] });
+  }
+
+  scene.add(k.build(style, { shadow: false }));
+
+  // Settlement starting campfire (-160, 480) — prints red if PROPOSALS.redFire is on (documented in red.js)
+  const fireStyle = PROPOSALS.redFire ? style : {
+    ...style,
+    colour: key => style.colour(key === 'furnace' ? 'lamp' : key),
+  };
+  const fire = get('fire', lod).build(fireStyle);
+  fire.position.set(PLACES.settlement.x, h(PLACES.settlement.x, PLACES.settlement.z) - 0.04, PLACES.settlement.z);
+  scene.add(fire);
+
+  // Five bunkers on Bunker Row (instanced in 1 group)
+  const bunkerMesh = get('bunker', lod).build(style, { count: BUNKERS.length, shadow: false });
+  BUNKERS.forEach((b, i) => place(bunkerMesh, i, [b.x, h(b.x, b.z) - 0.55, b.z], b.ry, 1));
+  scene.add(bunkerMesh);
+
+  // The Camp on the ridge (-215, 575): rigid rows of identical round-topped sheds + smoking chimneys
+  const campSheds = buildCampSheds();
+  const shedMesh = get('shed', 'lo').build(style, { count: campSheds.length, shadow: false });
+  campSheds.forEach((sh, i) => place(shedMesh, i, [sh.x, sh.y, sh.z], sh.ry, sh.s));
+  scene.add(shedMesh);
+
+  const chimKit = new Kit();
+  const chimneys = [
+    [PLACES.camp.x - 16, PLACES.camp.z + 18],
+    [PLACES.camp.x + 6,  PLACES.camp.z + 24],
+    [PLACES.camp.x + 22, PLACES.camp.z + 8],
+  ];
+  for (const [cx, cz] of chimneys) {
+    const cy = h(cx, cz);
+    chimKit.add('shed', turned([[1.1, 0], [0.82, 5.5], [0.68, 13.5], [0.88, 13.9]], 9), { p: [cx, cy, cz] });
+    chimKit.add('furnace', cyl(0.62, 0.62, 0.3, 8), { p: [cx, cy + 13.9, cz] });
+  }
+  scene.add(chimKit.build(style, { shadow: false }));
+
+  return { campSheds, shedMesh, chimneys };
+}
+
+// [P] Twelve small off-path finds combined into a single Kit (only 2-3 draw calls total; zero cubes!).
+function makeSmallFinds(scene, style) {
+  if (!PROPOSALS.twelveFinds) return null;
+  const k = new Kit();
+  for (const f of SMALL_FINDS) {
+    const y = h(f.x, f.z);
+    const fk = new Kit();
+    if (f.kind === 'mailbox') {
+      fk.add('wood', tube([[0, -0.3, 0], [0.03, 0.55, 0.02], [0.01, 1.25, 0]], 0.065, 8, 6));
+      fk.add('wood2', ex(arch(0.36, 0.34), 0.62, { bevel: 0.03, n: 8 }), { p: [0.01, 1.22, 0] });
+      fk.add('snow', ball(0.24, 7), { p: [0.01, 1.56, 0], s: [0.95, 0.32, 1.45] });
+      fk.add('iron', tube([[0.21, 1.32, 0.1], [0.22, 1.72, 0.1]], 0.016, 4, 5));
+      fk.add('gold', ex(arch(0.16, 0.14), 0.03, { n: 5 }), { p: [0.22, 1.66, 0.16], r: [0, Math.PI / 2, 0] });
+    } else if (f.kind === 'snowman') {
+      fk.add('x', solid([
         E('snow', [0, 0.48, 0], [0.54, 0.48, 0.52]),
         E('snow', [0, 1.15, 0.02], [0.39, 0.36, 0.38]),
         E('snow', [0, 1.66, 0.04], [0.26, 0.25, 0.25]),
         E('black', [0.09, 1.7, 0.26], [0.03, 0.03, 0.025], { k: 0.005, pri: 0.015 }),
         E('black', [-0.09, 1.7, 0.26], [0.03, 0.03, 0.025], { k: 0.005, pri: 0.015 }),
-      ], 0.07, 0.09));
-      sk.add('wood', tube([[0.32, 1.2, 0], [0.68, 1.34, 0.08], [0.9, 1.45, 0.14]], 0.022, 6, 4));
-      sk.add('wood', tube([[-0.32, 1.18, 0], [-0.66, 1.28, 0.05], [-0.88, 1.38, 0.1]], 0.022, 6, 4));
-      k.use(sk, { p: [c.x, y, c.z], r: [0, c.ry, 0] });
+      ], 0.08, 0.09));
+      fk.add('wood', tube([[0.32, 1.2, 0], [0.68, 1.34, 0.08], [0.9, 1.45, 0.14]], 0.022, 6, 4));
+      fk.add('wood', tube([[-0.32, 1.18, 0], [-0.66, 1.28, 0.05], [-0.88, 1.38, 0.1]], 0.022, 6, 4));
+    } else if (f.kind === 'bell') {
+      fk.add('wood', tube([[0, -0.2, 0], [0.1, 1.1, 0], [0.45, 1.85, 0.1]], 0.07, 8, 5));
+      fk.add('gold', turned([[0, 0.36], [0.1, 0.34], [0.16, 0.18], [0.24, 0], [0, 0]], 10), { p: [0.45, 1.38, 0.1] });
+    } else if (f.kind === 'stool') {
+      for (const ox of [-0.9, 0, 0.9]) {
+        fk.add('wood2', cyl(0.24, 0.24, 0.07, 8), { p: [ox, 0.56, 0] });
+        for (let a = 0; a < 3; a++) fk.add('wood', cyl(0.03, 0.04, 0.56, 5), { p: [ox + Math.cos(a * 2.1) * 0.14, 0.28, Math.sin(a * 2.1) * 0.14] });
+      }
+    } else if (f.kind === 'signpost') {
+      fk.add('wood', cyl(0.07, 0.09, 2.2, 7), { p: [0, 1.0, 0] });
+      fk.add('wood2', ex(arch(0.26, 0.72), 0.06, { n: 5 }), { p: [0, 1.85, 0.25], r: [Math.PI / 2, 0, 0] });
+      fk.add('wood2', ex(arch(0.26, 0.65), 0.06, { n: 5 }), { p: [0, 1.5, 0.22], r: [Math.PI / 2, 0, 0] });
+    } else if (f.kind === 'iceKey') {
+      fk.use(get('key', 'lo'), { p: [0, 0.05, 0], s: 1.5 });
+    } else if (f.kind === 'buriedLamp') {
+      for (const ox of [-0.65, 0, 0.65]) fk.use(get('lantern', 'lo'), { p: [ox, -0.02, 0], s: 1.4 });
+    } else if (f.kind === 'tripod') {
+      for (let a = 0; a < 3; a++) {
+        fk.add('wood', tube([[0, 1.35, 0], [Math.cos(a * 2.1) * 0.45, 0, Math.sin(a * 2.1) * 0.45]], 0.025, 4, 5));
+      }
+      fk.add('gold', cyl(0.07, 0.08, 0.55, 8), { p: [0, 1.42, 0], r: [Math.PI / 2, 0, 0] });
+    } else if (f.kind === 'parcel') {
+      fk.add('wood', cyl(0.36, 0.42, 0.65, 8), { p: [0, 0.3, 0] });
+      fk.use(get('gift', 'lo'), { p: [0, 0.64, 0], s: 1.1 });
+    } else if (f.kind === 'milestone') {
+      fk.add('stone', ex(arch(0.58, 1.05), 0.28, { bevel: 0.04, n: 8 }), { p: [0, 0, 0] });
+    } else if (f.kind === 'scraper') {
+      fk.use(get('rock', 'lo'), { p: [0, -0.1, 0], s: 0.8 });
+      fk.add('iron', ring(0.26, 0.03, 12, Math.PI), { p: [0, 0.72, 0] });
+    } else {
+      // Sleigh track ending in the snow: twin curved iron marker pins
+      for (const sgn of [1, -1]) fk.add('wood', tube([[sgn * 0.36, 0.02, -3.5], [sgn * 0.36, 0.02, 0]], 0.028, 6, 4));
     }
+    k.use(fk, { p: [f.x, y, f.z], r: [0, f.ry, 0] });
   }
-  scene.add(k.build(style));
+  const mesh = k.build(style, { shadow: false });
+  scene.add(mesh);
+  return mesh;
 }
 
-// Reusable dynamic rope cylinder between two world points (1 draw call for all 9 harness lines).
 function makeRopeRig(scene, style, count) {
   const geo = new THREE.CylinderGeometry(0.015, 0.015, 1, 5, 1, true);
   const c = style.colour('rope');
@@ -392,24 +488,29 @@ function makeRopeRig(scene, style, count) {
 }
 
 export function createWorld(isPhone) {
-  const style = DAY;
   const lod = isPhone ? 'lo' : 'hi';
   const scene = new THREE.Scene();
 
-  const dome = sky(style, 'tundra');
-  scene.add(dome);
-  // Generous day fog keeps the ICE WALL's slate ribs vivid right from the Low Pass
-  scene.fog = new THREE.Fog(dome.userData.hor, 480, 1750);
+  // Pre-build all three sky domes (Day, Night, Storm) so mood switches have zero stall!
+  const domes = {
+    day:   sky(DAY, 'tundra'),
+    night: sky(NIGHT, 'tundra'),
+    storm: sky(STORM, 'tundra'),
+  };
+  domes.night.visible = false;
+  domes.storm.visible = false;
+  scene.add(domes.day, domes.night, domes.storm);
+  scene.fog = new THREE.Fog(domes.day.userData.hor, 480, 1750);
 
-  const hemi = new THREE.HemisphereLight(style.light.sky, style.light.ground, style.light.hemi);
+  const hemi = new THREE.HemisphereLight(DAY.light.sky, DAY.light.ground, DAY.light.hemi);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight(style.light.sun, style.light.sunI);
+  const sun = new THREE.DirectionalLight(DAY.light.sun, DAY.light.sunI);
   sun.castShadow = true;
   sun.shadow.mapSize.set(isPhone ? 512 : 1024, isPhone ? 512 : 1024);
   sun.shadow.bias = -0.0012;
   sun.shadow.normalBias = 0.05;
-  const sunVec = V(...style.light.dir).normalize();
+  const sunVec = V(...DAY.light.dir).normalize();
   const shadowR = isPhone ? 18 : 22;
   const sc = sun.shadow.camera;
   sc.left = sc.bottom = -shadowR;
@@ -419,101 +520,312 @@ export function createWorld(isPhone) {
   sc.updateProjectionMatrix();
   scene.add(sun, sun.target);
 
-  const camera = new THREE.PerspectiveCamera(52, 1.6, 0.15, 1400);
+  // At most FOUR white point lights alive at once (Section 3.5 & 5.2), active only at Night & Storm!
+  const lampLights = [0, 1, 2, 3].map(() => {
+    const l = new THREE.PointLight('#ffffff', 0, 22, 1.65);
+    scene.add(l);
+    return l;
+  });
 
-  // Rolling continuous snowfield + full-horizon ICE WALL
-  const updateGround = makeGround(scene, style, isPhone);
-  const wall = makeWall(scene, style, isPhone);
+  const camera = new THREE.PerspectiveCamera(52, 1.6, 0.15, 1450);
 
-  // Player sleigh + musher + streaming red scarf
+  // Rolling snowfield + ICE WALL + Valley landmarks + 12 small finds
+  const updateGround = makeGround(scene, DAY, isPhone);
+  const wall = makeWall(scene, DAY, isPhone);
+  const landmarks = makeLandmarks(scene, DAY, isPhone);
+  makeSmallFinds(scene, DAY);
+
+  // Sleigh + riding musher + 6 huskies + ropes
   const sledGroup = new THREE.Group();
   scene.add(sledGroup);
-  sledGroup.add(get('sled', lod).build(style));
-  const musher = get('musher', lod).build(style);
-  musher.position.set(0, 0.06, -1.12);
-  sledGroup.add(musher);
-  const updateScarf = makeScarf(style, musher, [0, 1.38, -0.1]);
+  sledGroup.add(get('sled', lod).build(DAY));
+  const riderMusher = get('musher', lod).build(DAY);
+  riderMusher.position.set(0, 0.06, -1.12);
+  sledGroup.add(riderMusher);
+  const updateRiderScarf = makeScarf(DAY, riderMusher, [0, 1.38, -0.1]);
 
-  // Six huskies (instanced pack -> 3 draw calls total!) + dynamic rope traces (1 draw call!)
-  const dogPack = makeDogPack(scene, style, lod, 6);
-  const ropes = makeRopeRig(scene, style, 9);
+  // Separate skier & walking musher actors (shown when mode === 'skis' or 'foot')
+  const skierGroup = new THREE.Group();
+  skierGroup.add(get('skier', lod).build(DAY));
+  const updateSkierScarf = makeScarf(DAY, skierGroup, [0, 1.15, 0.14], 1.3);
+  skierGroup.visible = false;
+  scene.add(skierGroup);
 
-  // Pines, lamps, rocks (instanced, lightweight on phones to stay well under 450k tris / 140 calls!)
-  const allTrees = buildRunTrees();
-  const lamps = buildRunLamps();
-  const rocks = buildRunRocks();
+  const footGroup = new THREE.Group();
+  footGroup.add(get('musher', lod).build(DAY));
+  const updateFootScarf = makeScarf(DAY, footGroup, [0, 1.44, -0.1], 1.25);
+  footGroup.visible = false;
+  scene.add(footGroup);
 
-  // Keep full collision list identical across desktop & phone for determinism;
-  // on phone only hide far-flank distant background pines (> 45m from path) to stay well under 450k tris.
-  const visTrees = isPhone ? allTrees.filter((_, i) => i % 3 !== 2) : allTrees;
+  const dogPack = makeDogPack(scene, DAY, lod, 6);
+  const ropes = makeRopeRig(scene, DAY, 9);
 
-  const pineMesh = get('pine', 'lo').build(style, { count: visTrees.length, shadow: !isPhone });
-  visTrees.forEach((tr, i) => place(pineMesh, i, [tr.x, tr.y, tr.z], tr.ry, [tr.sx, tr.sy, tr.sx]));
-  scene.add(pineMesh);
+  // Static Long Run corridor props + full-valley lamp network + streamed 120 m valley chunks
+  const baseTrees = buildRunTrees();
+  const baseRocks = buildRunRocks();
+  const allLamps = buildAllLamps();
 
-  const lampMesh = get('lampPost', 'lo').build(style, { count: lamps.length, shadow: false });
-  lamps.forEach((lp, i) => place(lampMesh, i, [lp.x, lp.y, lp.z], lp.ry, 1));
-  scene.add(lampMesh);
+  const MAX_PINES = isPhone ? 115 : 220;
+  const MAX_LAMPS = isPhone ? 46 : 78;
+  const MAX_ROCKS = isPhone ? 28 : 48;
 
-  const rockMesh = get('rock', 'lo').build(style, { count: rocks.length, shadow: false });
-  rocks.forEach((rk, i) => place(rockMesh, i, [rk.x, rk.y, rk.z], rk.ry, rk.s));
-  scene.add(rockMesh);
+  const pineMesh = get('pine', 'lo').build(DAY, { count: MAX_PINES, shadow: !isPhone });
+  const lampMesh = get('lampPost', 'lo').build(DAY, { count: MAX_LAMPS, shadow: false });
+  const rockMesh = get('rock', 'lo').build(DAY, { count: MAX_ROCKS, shadow: false });
+  scene.add(pineMesh, lampMesh, rockMesh);
 
-  // Two bunkers instanced in one group (minimal draw calls)
-  const bunkerMesh = get('bunker', lod).build(style, { count: RUN_BUNKERS.length, shadow: false });
-  RUN_BUNKERS.forEach((b, i) => place(bunkerMesh, i, [b.x, h(b.x, b.z) - 0.55, b.z], b.ry, 1));
-  scene.add(bunkerMesh);
+  // Streamed chunk cache (builds at most ONE new chunk per frame — Section 5.2!)
+  const chunkCache = new Map();
+  const chunkQueue = [];
+  let activeTrees = baseTrees;
+  let lastStreamCX = null, lastStreamCZ = null;
+  let poolDirty = true;
 
-  // Subtle roadside curiosities combined in a single Kit (mailbox with flag up, snowman facing ICE WALL)
-  makeCurios(scene, style);
+  function queueChunksAround(px, pz) {
+    const cx = Math.floor(px / CHUNK_SIZE);
+    const cz = Math.floor(pz / CHUNK_SIZE);
+    if (cx === lastStreamCX && cz === lastStreamCZ) return;
+    lastStreamCX = cx;
+    lastStreamCZ = cz;
+    poolDirty = true;
+    // Queue 5x5 chunks (±240 m) in spiral order closest first so nothing ever pops within 60 m!
+    const ringList = [];
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const key = `${cx + dx},${cz + dz}`;
+        if (!chunkCache.has(key)) ringList.push({ cx: cx + dx, cz: cz + dz, key, d: dx * dx + dz * dz });
+      }
+    }
+    ringList.sort((a, b) => a.d - b.d);
+    for (const item of ringList) {
+      if (!chunkQueue.some(q => q.key === item.key)) chunkQueue.push(item);
+    }
+  }
 
-  // Layer 1 snow spray (runners, dog paws, huge landing puff) + rushing 3D snow crystals
-  const sprayCount = isPhone ? 130 : 240;
-  const windCount = isPhone ? 60 : 120;
-  const spray = specks(sprayCount, style.colour('snow').clone());
-  const wind = specks(windCount, style.colour('snow').clone());
-  scene.add(spray, wind);
+  function stepStreamBudget() {
+    // Build at most ONE chunk per frame so longest pause never exceeds 50 ms
+    if (chunkQueue.length > 0) {
+      const next = chunkQueue.shift();
+      if (!chunkCache.has(next.key)) {
+        chunkCache.set(next.key, generateChunk(next.cx, next.cz));
+        poolDirty = true;
+      }
+    }
+  }
+
+  function setPoolCount(group, n) {
+    for (const c of group.children) c.count = n;
+  }
+
+  function refreshPools(px, pz) {
+    const R = isPhone ? 195 : 260;
+    const R2 = R * R;
+    const nearTrees = [];
+    const nearRocks = [];
+
+    for (let i = 0; i < baseTrees.length; i++) {
+      const tr = baseTrees[i];
+      const d2 = (tr.x - px) * (tr.x - px) + (tr.z - pz) * (tr.z - pz);
+      if (d2 <= R2) nearTrees.push({ tr, d2 });
+    }
+    for (let i = 0; i < baseRocks.length; i++) {
+      const rk = baseRocks[i];
+      const d2 = (rk.x - px) * (rk.x - px) + (rk.z - pz) * (rk.z - pz);
+      if (d2 <= R2) nearRocks.push({ rk, d2 });
+    }
+
+    const cx = Math.floor(px / CHUNK_SIZE), cz = Math.floor(pz / CHUNK_SIZE);
+    for (let dz = -2; dz <= 2; dz++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const ch = chunkCache.get(`${cx + dx},${cz + dz}`);
+        if (!ch) continue;
+        for (const tr of ch.trees) {
+          const d2 = (tr.x - px) * (tr.x - px) + (tr.z - pz) * (tr.z - pz);
+          if (d2 <= R2) nearTrees.push({ tr, d2 });
+        }
+        for (const rk of ch.rocks) {
+          const d2 = (rk.x - px) * (rk.x - px) + (rk.z - pz) * (rk.z - pz);
+          if (d2 <= R2) nearRocks.push({ rk, d2 });
+        }
+      }
+    }
+
+    nearTrees.sort((a, b) => a.d2 - b.d2);
+    const tCount = Math.min(MAX_PINES, nearTrees.length);
+    for (let i = 0; i < tCount; i++) {
+      const tr = nearTrees[i].tr;
+      place(pineMesh, i, [tr.x, tr.y, tr.z], tr.ry, [tr.sx, tr.sy, tr.sx]);
+    }
+    setPoolCount(pineMesh, tCount);
+    // Keep nearby collision trees accurate
+    activeTrees = nearTrees.slice(0, tCount).map(o => o.tr);
+
+    nearRocks.sort((a, b) => a.d2 - b.d2);
+    const rCount = Math.min(MAX_ROCKS, nearRocks.length);
+    for (let i = 0; i < rCount; i++) {
+      const rk = nearRocks[i].rk;
+      place(rockMesh, i, [rk.x, rk.y, rk.z], rk.ry, rk.s);
+    }
+    setPoolCount(rockMesh, rCount);
+
+    const nearLamps = [];
+    for (let i = 0; i < allLamps.length; i++) {
+      const lp = allLamps[i];
+      const d2 = (lp.x - px) * (lp.x - px) + (lp.z - pz) * (lp.z - pz);
+      if (d2 <= R2) nearLamps.push({ lp, d2 });
+    }
+    nearLamps.sort((a, b) => a.d2 - b.d2);
+    const lCount = Math.min(MAX_LAMPS, nearLamps.length);
+    for (let i = 0; i < lCount; i++) {
+      const lp = nearLamps[i].lp;
+      place(lampMesh, i, [lp.x, lp.y, lp.z], lp.ry, 1);
+    }
+    setPoolCount(lampMesh, lCount);
+    world.nearLamps = nearLamps;
+  }
+
+  // Layer 1 particles: snow spray, wind flakes, settlement smoke + camp chimney smoke
+  const spray = specks(isPhone ? 120 : 220, DAY.colour('snow').clone());
+  const wind = specks(isPhone ? 60 : 110, DAY.colour('snow').clone());
+  const smoke = specks(isPhone ? 55 : 90, DAY.colour('cloud').clone().multiplyScalar(0.9));
+  scene.add(spray, wind, smoke);
+
+  // Active mood state (strictly Day, Night, or Storm — never a mixture!)
+  let currentMood = 'day';
+  function applyMood(mood) {
+    const key = MOOD_STYLES[mood] ? mood : 'day';
+    currentMood = key;
+    const st = MOOD_STYLES[key];
+    world.style = st;
+    world.mood = key;
+    domes.day.visible = key === 'day';
+    domes.night.visible = key === 'night';
+    domes.storm.visible = key === 'storm';
+    world.sunDir = domes[key].userData.dir;
+    sun.intensity = st.light.sunI;
+    hemi.intensity = st.light.hemi;
+    scene.fog.color.copy(domes[key].userData.hor);
+    if (key === 'day') { scene.fog.near = 480; scene.fog.far = 1750; }
+    else { scene.fog.near = st.light.fog[0]; scene.fog.far = st.light.fog[1]; }
+  }
 
   const sunTarget = V();
+  let lastPoolX = -1e9, lastPoolZ = -1e9;
+
   const world = {
     scene,
     camera,
-    style,
-    sunDir: dome.userData.dir,
+    style: DAY,
+    mood: 'day',
+    sunDir: domes.day.userData.dir,
     inside: false,
-    trees: allTrees,
-    lamps,
+    get trees() { return activeTrees; },
+    allLamps,
+    nearLamps: [],
+    campSheds: landmarks.campSheds,
+    applyMood,
+    prewarmAround(x, z) {
+      queueChunksAround(x, z);
+      while (chunkQueue.length > 0) stepStreamBudget();
+      refreshPools(x, z);
+      lastPoolX = x; lastPoolZ = z;
+      poolDirty = false;
+    },
     sync(player, t, reducedMotion = false) {
       updateGround(player.x, player.z);
-      dome.position.set(player.x, 0, player.z);
+      queueChunksAround(player.x, player.z);
+      stepStreamBudget();
+      if (poolDirty || Math.hypot(player.x - lastPoolX, player.z - lastPoolZ) > 22) {
+        refreshPools(player.x, player.z);
+        lastPoolX = player.x;
+        lastPoolZ = player.z;
+        poolDirty = false;
+      }
+
+      const activeDome = domes[currentMood];
+      activeDome.position.set(player.x, 0, player.z);
+      activeDome.material.uniforms.time.value = t;
       wall.userData.sweep(t);
 
-      // Shadow frustum follows the sleigh tightly (within 22m, < 30m budget)
+      // Shadow frustum tightly follows player (within 22m)
       const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
       sunTarget.set(player.x + fx * 3, player.y, player.z + fz * 3);
       sun.target.position.copy(sunTarget);
       sun.position.copy(sunTarget).addScaledVector(sunVec, shadowR * 3);
 
-      // Position sleigh & musher
-      sledGroup.position.set(player.x, player.y + 0.02, player.z);
-      sledGroup.rotation.set(player.pitch, player.yaw, player.roll, 'YXZ');
-      musher.rotation.z = -player.steerVisual * 0.16;
-      musher.rotation.x = clamp(player.speed / 36, 0, 1) * 0.14;
-      updateScarf(t, player.speed, player.steerVisual);
+      // Move the 4 white PointLights to the nearest lamps/fire at Night and Storm (OFF in Day!)
+      const warm = world.style.light.warm || 0;
+      if (warm <= 0) {
+        for (const l of lampLights) l.intensity = 0;
+      } else {
+        const candidates = [];
+        // Settlement campfire always casts a warm pool
+        const dFire = Math.hypot(PLACES.settlement.x - player.x, PLACES.settlement.z - player.z);
+        if (dFire < 70) {
+          candidates.push({ x: PLACES.settlement.x, y: h(PLACES.settlement.x, PLACES.settlement.z) + 1.5, z: PLACES.settlement.z, d: dFire - 25, boost: 1.45 });
+        }
+        // Sleigh lantern (ONLY casts light at the sleigh — skis have NO lantern!)
+        const slx = player.mode === 'sleigh' ? player.x + fx * 1.7 : player.sleigh.x + Math.sin(player.sleigh.yaw) * 1.7;
+        const slz = player.mode === 'sleigh' ? player.z + fz * 1.7 : player.sleigh.z + Math.cos(player.sleigh.yaw) * 1.7;
+        const dSled = Math.hypot(slx - player.x, slz - player.z);
+        if (dSled < 40) {
+          candidates.push({ x: slx, y: h(slx, slz) + 1.15, z: slz, d: dSled - 8, boost: 1.05 });
+        }
+        // Nearest roadside lamp posts (prioritise lamps slightly ahead along the path!)
+        for (let i = 0; i < Math.min(10, world.nearLamps.length); i++) {
+          const lp = world.nearLamps[i].lp;
+          const dx = lp.x - player.x, dz = lp.z - player.z;
+          const aheadBias = (dx * fx + dz * fz) > -4 ? -6 : 6;
+          candidates.push({ x: lp.x, y: lp.y + 2.25, z: lp.z, d: Math.sqrt(world.nearLamps[i].d2) + aheadBias, boost: 1.18 });
+        }
+        candidates.sort((a, b) => a.d - b.d);
+        for (let i = 0; i < lampLights.length; i++) {
+          const c = candidates[i];
+          if (c) {
+            lampLights[i].position.set(c.x, c.y, c.z);
+            lampLights[i].intensity = (36 * c.boost) * warm / 60;
+          } else {
+            lampLights[i].intensity = 0;
+          }
+        }
+      }
 
-      // Update instanced 6-husky pack + dynamic harness ropes
+      // Position sleigh (either under the player or parked/homing in the world)
+      const anchor = player.mode === 'sleigh' ? player : player.sleigh;
+      sledGroup.position.set(anchor.x, anchor.y + 0.02, anchor.z);
+      sledGroup.rotation.set(anchor.pitch, anchor.yaw, anchor.roll, 'YXZ');
+
+      const onSleigh = player.mode === 'sleigh';
+      riderMusher.visible = onSleigh;
+      skierGroup.visible = player.mode === 'skis';
+      footGroup.visible = player.mode === 'foot';
+
+      if (onSleigh) {
+        riderMusher.rotation.z = -player.steerVisual * 0.16;
+        riderMusher.rotation.x = clamp(player.speed / 36, 0, 1) * 0.14;
+        updateRiderScarf(t, player.speed, player.steerVisual);
+      } else if (player.mode === 'skis') {
+        const hbRoll = player.herringbone > 0 && player.speed < 5 ? Math.sin(player.herringbone) * 0.12 : 0;
+        const tuckPitch = player.tucking ? 0.24 : 0;
+        skierGroup.position.set(player.x, player.y + 0.02, player.z);
+        skierGroup.rotation.set(player.pitch + tuckPitch, player.yaw, player.roll + hbRoll, 'YXZ');
+        updateSkierScarf(t, player.speed, player.steerVisual);
+      } else {
+        const bob = player.grounded ? Math.abs(Math.sin(player.walkCycle)) * 0.07 * clamp(player.speed / 3, 0, 1) : 0;
+        footGroup.position.set(player.x, player.y + bob, player.z);
+        footGroup.rotation.set(0, player.yaw, Math.sin(player.walkCycle) * 0.05 * clamp(player.speed / 3, 0, 1), 'YXZ');
+        updateFootScarf(t, player.speed + 2, player.steerVisual);
+      }
+
+      // Update instanced 6-husky pack + dynamic harness ropes anchored to the sleigh
       dogPack.update(player.dogs, player, t);
-
-      const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-      const bowX = player.x + fx * 1.72, bowY = player.y + 0.52, bowZ = player.z + fz * 1.72;
+      const afx = Math.sin(anchor.yaw), afz = Math.cos(anchor.yaw);
+      const bowX = anchor.x + afx * 1.72, bowY = anchor.y + 0.52, bowZ = anchor.z + afz * 1.72;
       const spine = [[bowX, bowY, bowZ]];
-
       for (let row = 0; row < 3; row++) {
         const dA = player.dogs.find(d => d.row === row && d.side === 1);
         const dB = player.dogs.find(d => d.row === row && d.side === -1);
-        const mx = (dA.x + dB.x) * 0.5;
-        const mz = (dA.z + dB.z) * 0.5;
-        const my = (dA.y + dB.y) * 0.5 + 0.56;
+        const mx = (dA.x + dB.x) * 0.5, mz = (dA.z + dB.z) * 0.5, my = (dA.y + dB.y) * 0.5 + 0.56;
         spine.push([mx, my, mz]);
         ropes.set(row, spine[row][0], spine[row][1], spine[row][2], mx, my, mz);
         const baseIdx = 3 + row * 2;
@@ -522,9 +834,10 @@ export function createWorld(isPhone) {
       }
       ropes.commit();
 
-      // Snow spray from runners, dog paws, drift rooster-tail, and big bare-paper landing burst
-      const spFactor = clamp((player.speed - 3) / 24, 0, 1.4);
-      const driftBoost = clamp(Math.abs(player.lateralSpeed) / 5.0, 0, 1.3);
+      // Snow spray (runners or ski edges + big bare-paper landing burst)
+      const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+      const spFactor = player.mode === 'foot' ? 0 : clamp((player.speed - 3) / 24, 0, 1.4);
+      const driftBoost = clamp(Math.abs(player.lateralSpeed) / 5.0 + (player.mode === 'skis' ? Math.abs(player.steerVisual) * 0.8 : 0), 0, 1.3);
       const landAmt = player.landingBurst;
       spray.fill((i, n) => {
         const ag = (t * (1.5 + spFactor * 0.9) + (i / n) * 7.3 + hash(i, 1)) % 1;
@@ -533,44 +846,54 @@ export function createWorld(isPhone) {
         if (landAmt > 0.05 && i % 3 === 0) {
           const ang = hash(i, 6) * TAU;
           const rad = (0.5 + ag * 4.2) * landAmt;
-          return [
-            player.x + Math.cos(ang) * rad,
-            player.y + (1.4 + k * 1.4) * ag * landAmt - 1.3 * ag * ag,
-            player.z + Math.sin(ang) * rad,
-            0.28 + ag * 0.95 * landAmt,
-            0.8 * landAmt * (1 - ag),
-          ];
+          return [player.x + Math.cos(ang) * rad, player.y + (1.4 + k * 1.4) * ag * landAmt - 1.3 * ag * ag, player.z + Math.sin(ang) * rad, 0.28 + ag * 0.95 * landAmt, 0.8 * landAmt * (1 - ag)];
         }
         if (!player.grounded || (spFactor < 0.05 && landAmt <= 0.05)) {
           return [player.x, player.y - 40, player.z, 0, 0];
         }
-        const fromDogs = i % 5 === 0;
-        const baseDist = fromDogs ? (2.5 + k * 4.5) : (-1.15 + k * 0.9);
-        const bx = player.x + fx * baseDist + rx * (side * (fromDogs ? 0.55 : 0.38));
-        const bz = player.z + fz * baseDist + rz * (side * (fromDogs ? 0.55 : 0.38));
+        const fromDogs = onSleigh && (i % 5 === 0);
+        const baseDist = fromDogs ? (2.5 + k * 4.5) : (player.mode === 'skis' ? -0.4 : -1.15 + k * 0.9);
+        const width = player.mode === 'skis' ? 0.16 : (fromDogs ? 0.55 : 0.38);
+        const bx = player.x + fx * baseDist + rx * (side * width);
+        const bz = player.z + fz * baseDist + rz * (side * width);
         const kickLat = (hash(i, 4) - 0.5) * 1.8 - player.lateralSpeed * 0.28 * ag;
         const up = (0.55 + k * 0.95 + driftBoost * 0.7) * spFactor;
         const back = (3.5 + k * 5.0) * spFactor;
-        const wx = bx - fx * back * ag + rx * kickLat * ag;
-        const wz = bz - fz * back * ag + rz * kickLat * ag;
-        const wy = player.y + up * ag - 1.45 * ag * ag;
-        return [wx, wy, wz, 0.1 + ag * (0.45 + driftBoost * 0.3), 0.62 * clamp(spFactor, 0, 1) * (1 - ag)];
+        return [bx - fx * back * ag + rx * kickLat * ag, player.y + up * ag - 1.45 * ag * ag, bz - fz * back * ag + rz * kickLat * ag, 0.1 + ag * (0.45 + driftBoost * 0.3), 0.62 * clamp(spFactor, 0, 1) * (1 - ag)];
       });
 
-      // Sparse 3D rushing air snow crystals (layer 1; disabled in reduced motion)
-      const showWind = !reducedMotion && player.speed > 9;
+      // Sparse 3D rushing snow crystals (stronger in Storm; off in reduced motion)
+      const inStorm = currentMood === 'storm';
+      const showWind = !reducedMotion && (player.speed > 9 || inStorm);
       wind.fill(i => {
         if (!showWind) return [player.x, player.y - 40, player.z, 0, 0];
         const span = 34;
-        const ahead = 26 - ((t * (player.speed + 4 + hash(i, 3) * 6) + hash(i, 4) * span) % span);
+        const spd = inStorm ? Math.max(18, player.speed + 8) : (player.speed + 4);
+        const ahead = 26 - ((t * (spd + hash(i, 3) * 6) + hash(i, 4) * span) % span);
         const across = (hash(i, 1) - 0.5) * 32;
-        const wx = player.x + fx * ahead + rx * across;
-        const wz = player.z + fz * ahead + rz * across;
-        const wy = player.y + 0.5 + hash(i, 2) * 7.5;
-        return [wx, wy, wz, 0.03 + hash(i, 5) * 0.045, clamp((player.speed - 9) / 14, 0, 0.72)];
+        return [player.x + fx * ahead + rx * across, player.y + 0.5 + hash(i, 2) * 7.5, player.z + fz * ahead + rz * across, 0.035 + hash(i, 5) * 0.05, inStorm ? 0.85 : clamp((player.speed - 9) / 14, 0, 0.72)];
+      });
+
+      // Rising smoke beacon from Your Settlement fire (visible across the valley!) + Camp chimneys
+      const smokeSources = [
+        { x: PLACES.settlement.x, y: h(PLACES.settlement.x, PLACES.settlement.z) + 1.2, z: PLACES.settlement.z, rise: 38, size: 2.2 },
+        ...landmarks.chimneys.map(([cx, cz]) => ({ x: cx, y: h(cx, cz) + 14.0, z: cz, rise: 32, size: 3.4 })),
+      ];
+      smoke.fill(i => {
+        const a = (t * 0.055 + hash(i, 1)) % 1;
+        const src = smokeSources[i % smokeSources.length];
+        return [
+          src.x + a * 9 + Math.sin(i + t * 0.4) * a * 2.5,
+          src.y + a * src.rise,
+          src.z + (hash(i, 2) - 0.5) * a * 4,
+          0.6 + a * src.size,
+          0.45 * (1 - a) * smooth(0, 0.1, a),
+        ];
       });
     },
   };
 
+  // Prewarm initial start area around Low Pass immediately so first frame is full and crisp
+  world.prewarmAround(0, 4);
   return world;
 }

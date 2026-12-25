@@ -20,6 +20,9 @@ export function serializeSave(rules, player = null) {
   return {
     v: SAVE_VERSION,
     printModeIndex: rules.printModeIndex,
+    textSizeIndex: rules.textSizeIndex || 0,
+    soundOn: rules.soundOn !== false,
+    reducedMotion: !!rules.reducedMotion,
     bestRunTime: rules.bestRunTime,
     worldTime: Math.round(rules.worldTime),
     xp: { ...rules.xp },
@@ -75,6 +78,11 @@ export function applySaveData(raw, rules = createRulesState()) {
   if (typeof data.printModeIndex === 'number' && Number.isFinite(data.printModeIndex)) {
     rules.printModeIndex = clamp(Math.floor(data.printModeIndex), 0, 2);
   }
+  if (typeof data.textSizeIndex === 'number' && Number.isFinite(data.textSizeIndex)) {
+    rules.textSizeIndex = clamp(Math.floor(data.textSizeIndex), 0, 2);
+  }
+  if (typeof data.soundOn === 'boolean') rules.soundOn = data.soundOn;
+  if (typeof data.reducedMotion === 'boolean') rules.reducedMotion = data.reducedMotion;
   if (typeof data.bestRunTime === 'number' && Number.isFinite(data.bestRunTime) && data.bestRunTime > 0) {
     rules.bestRunTime = data.bestRunTime;
   }

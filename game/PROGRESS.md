@@ -11,7 +11,7 @@ Branch: `gemini/first-playable`
 - [x] **Milestone 5. Bunker Row and the gate** — Five residents, underground homes, fifteen errands, camp & workers, gate list & red ribbon, `words.test.mjs`.
 - [x] **Milestone 6. Above the clouds** — Reindeer sleigh, storm climb (25–40 s), cloud sea with chimney holes, sky city held by chains, colossus with keys behind back.
 - [x] **Milestone 7. Santa's window** — Unhurried four-minute hall tour, pace change at the door, past-tense camp reply, workers & awake reflection, debt list, coat on hook, red gift.
-- [ ] **Milestone 8. Make it last** — Procedural Web Audio soundscape, settings page, 1-hour 4× watch-me-play audit & 10 fixes, five surprises for the owner.
+- [x] **Milestone 8. Make it last** — Procedural Web Audio soundscape, settings page, 1-hour 4× watch-me-play audit & 10 fixes, five surprises for the owner.
 
 ---
 
@@ -23,21 +23,50 @@ Branch: `gemini/first-playable`
 - **M4**: All 9 settlement build steps (`B`), ring grid, outline-loss invalid cue, 1.2 s grow wobble, camp lamps conserving `town + camp = 15`, noticeboard & hands, reload persistence. Computer `60 fps / 152–189 calls / 807k–831k tris`, Phone `60 fps / 115 calls / 340k tris`.
 - **M5**: Five Bunker Row residents & round gold interiors, 15 declinable/returnable errands, 3 guarded camp workers, ridge supply sleigh, Gate portcullis & unasked red sleigh bow, `words.test.mjs`. Computer `60 fps / 15–84 calls / 20k–544k tris`, Phone `60 fps / 11–75 calls / 7k–213k tris`.
 - **M6**: Reindeer sleigh, ~30.3 s storm climb into sunlit `clouds` sky dome, cloud holes revealing your actual built settlement & camp smoke, Sky City held down by iron chains, Colossus with keys behind his back, marble terrace landing. Computer `60 fps / 80–85 calls / 585k tris`, Phone `60 fps / 80 calls / 321k tris`, `roamingMaxPauseMs: 17 ms`.
+- **M7**: Santa's Hall unhurried ~4-minute tour, subtle pace change (`1.45 m/s` vs `1.30 m/s`) past the closed side door, past-tense camp replies, marching workers + awake glass reflection readable at 390 px, debt list & mailbox card, coat on hook (`E` does nothing), Red Coat Pin gift. Computer `60 fps / 63 calls / 253k tris`, Phone `60 fps / 63 calls / 169k tris`.
 
-## Milestone 7 Verification
+## Milestone 8 Verification
 
 - `node --check game/js/*.js game/content/*.js`: passed on all files.
-- `node --test game/tests/*.test.mjs`: **19/19 passed** —
-  - `words.test.mjs`: verified every Santa tour line, dynamic memory line, past-tense camp reply, and mailbox card is ≤ 24 words, Australian spelling, zero preachy words, and **zero player-facing strings mention any of the Santa signs**.
-  - `rules.test.mjs`: verified the unhurried ~4-minute tour (~255 s across 8 beats), exact walking pace (`1.30 m/s` everywhere except `1.45 m/s` past the closed side door with zero dialogue change), and proved every moving element in Santa's hall (`playerWalk = 1.18`, `workerMarch = 0.52`, `snowFall = 0.78`, `smokeRise = 0.72`) stays strictly slower than Santa (`1.30 m/s`).
+- `node --test game/tests/*.test.mjs`: **20/20 passed** —
+  - `rules.test.mjs`: added Milestone 8 settings cycle & `permafrost-1` persistence test (`Full print` / `Softer print` / `No lines`, `Reduced motion`, `Normal` / `Large` / `Extra large` text size, `Sound`).
+  - `words.test.mjs`: all 5 prose checks pass (≤ 24 words/line, ≤ 6 words/errand title, Australian spelling, zero preachy words, zero Santa sign mentions).
 - Forbidden pattern grep (`BoxGeometry|NearestFilter|flatShading: *true|Math\.round\(h\(|TextureLoader` in `game/js`): 0 matches.
-- `red` / `redD` audit: added `santa coat and hat`, `santa hall rug and garland baubles`, `coat on the brass hook`, and `small red gift pin` to `game/js/red.js`.
+- `red` / `redD` audit: added `musher lapel red pin` to `game/js/red.js`; every red usage in `game/js/` is accounted for.
+- Procedural Web Audio (`game/js/sound.js`): 100% synthesized in code (zero audio downloads) — filtered snow runner/ski hiss modulated by speed & drift, husky barks & panting, wind rising with speed/storm and hushed above clouds, level-up & Sky City bronze bells, and a four-voice low choir that smoothly crossfades into a 1.65 Hz industrial steam-piston machinery drone near the camp chimneys, behind the Colossus, or past Santa's closed side door.
 - Headless Chrome (Apple M2 Metal):
-  - Entered Santa's hall cleanly from the Sky City terrace via keyboard `E`, verified `I J K L` & `U O`, asked about the camp via `C` (received warm past-tense answer), walked the tour to receive the **Red Coat Pin** (`pack.redPin === 1`), verified the coat on the hook does nothing on `E` (`OPEN.chair = null`), and exited cleanly to the terrace via `B`.
-  - **Computer (1440×900)**: Santa's Hall `60 fps / 63 calls / 252,854 tris`; `errors: 0`, no horizontal scroll.
-  - **Phone (390×844)**: Santa's Hall `60 fps / 63 calls / 169,486 tris`; `errors: 0`, no horizontal scroll.
-- Screenshots (`game/shots/m7-computer.png`, `game/shots/m7-phone.png`) vs `art-direction/stills/santa-woodcut.jpg`:
-  - **Honest comparison:** Both doorway screenshots clearly show Santa (smiling shut eyes, flowing list, back to window), the marching line of workers outside the glass, and his awake wide-open-eyed reflection readable even at 390 px wide; compared to `santa-woodcut.jpg`, the left-side window wall catches slightly lighter slate fill than the heavy black-shadow drapery in the still, and from the desktop doorway angle a vertical mullion grazes the edge of the reflection's hat and nose.
+  - Verified keyboard Settings page (`Esc` → Settings → `W/S/E/Esc`), cycling `Softer print` (`0.5`), `No lines` (`0.0`), `Reduced motion: On`, `Text size: Extra large`, and `Sound: Muted` with `overflowX: false` on both 1440×900 and 390×844.
+  - Verified **Reduced motion** stops camera lean (`camRoll: 0` during hard turning), skips the ink roller wipe (`ink-roller` stays hidden on weather switch), suppresses all 3D wind/snow particles, and freezes shader gust time passed to `painter.draw` (note: `art-direction/js/styles.js` is untouched per rules, so static storm gust hatch bands remain in Storm print while all motion stops).
+  - Live 4× speed Watch-Me-Play soak (`pf.setTimeScale(4)`): Computer `59–60 fps`, peak `126 calls`, peak `902,814 tris`, `maxPauseMs: 33 ms`, `hudWordsMax: 4`, `0 errors`; Phone `60 fps`, peak `94 calls`, peak `381,454 tris`, `maxPauseMs: 17 ms`, `hudWordsMax: 4`, `0 errors`.
+  - Final Milestone 8 screenshots (`game/shots/m8-computer.png`, `game/shots/m8-phone.png`): Computer `60 fps / 88 calls / 774,918 tris / 17 ms pause`, Phone `60 fps / 79 calls / 318,066 tris / 33 ms pause`, `0 errors`.
+  - **Honest comparison vs `art-direction/stills/tundra-woodcut.jpg`:** Speed, streaming red scarf, carved snow runner tracks, and sparse pine silhouettes read crisply at both sizes, though the distant ground-ridge horizon line prints slightly thinner and the sky band shows bolder horizontal black stripes at low pitch than the softer sunlit cloud haze in `tundra-woodcut.jpg`.
+
+## 1-Hour (3,600 s) 4× Watch-Me-Play Audit — 10 Worst Things Found & Fixed
+
+1. **Streaming red scarf printed solid black when driving south:** Three.js `MeshLambertMaterial` flips normals on back-facing triangles of a single `PlaneGeometry`, dropping luminance to 0 facing away from the sun. **Fixed:** switched the thin ribbon in `makeScarf()` (`game/js/world.js`) to double-sided unshaded crimson (`MeshBasicMaterial` with `style.colour('red')`) while preserving layer 0 ink outlines.
+2. **44 recurring tree tips across 21 valley laps (`(-80.8, 537.8)` and `(27.3, 23.8)`):** Watch-Me-Play's 20 m waypoint lookahead cut across the inside chord of two S-bends straight into roadside pines. **Fixed:** tightened waypoint capture to `13.5 m` and strengthened forward-frame tree repulsion in `stepAuto()` (`game/js/auto.js`), dropping 1-hour tips from **44 to 0**.
+3. **Snow runner tracks vanished on Day snow:** `snowD` (`#c9c9c9`) thresholded straight to bare white paper in the woodcut shader. **Fixed:** switched `makeSnowTracks()` to `rock` mid-slate (`#6a6a6a`) at `+0.08 m` on layer 1 so crisp twin tracks print across open snow.
+4. **Storm ended only 40 seconds before nightfall on Storm Days:** Storm ran `tod = 340..560` right before Night at `600`. **Fixed:** moved storm window in `computeMood()` (`game/js/rules.js`) to `tod = 210..430`, leaving nearly 3 minutes of clear sunlit snow after every storm.
+5. **Torn-paper `.strip` `clip-path` clipped top/bottom borders on Settings & Pause dialogs:** Made dialogs bleed into bright snow on top and bottom edges. **Fixed:** refined `.strip` polygon bounds and added `box-shadow: inset 0 0 0 1.5px var(--ink)` in `game/index.html`.
+6. **Narrow 390 px top HUD strips risked colliding in `Extra large` text mode:** Long errand names could crowd the time badge. **Fixed:** clamped mobile `#strip-errand` font scaling with `max-width: calc(100vw - 134px)` and clean ellipsis in `game/index.html`.
+7. **Sky dome horizon band stayed fixed at `y = 0` on high ridges (`y = 65 m`):** Pushed dark upper sky stripes down into view when climbing toward Bunker Row or Low Pass. **Fixed:** tracked `activeDome.position.y` to `player.y + 4` on the ground in `game/js/world.js`.
+8. **Calling dogs (`C`) from ~155 m away took up to 15 seconds:** Long waits broke exploration flow. **Fixed:** lowered the hill-crest reposition threshold to `95 m` and raised homing trot speed to `20 m/s` in `game/js/travel.js`, cutting max wait nearly in half (`8.87 s`).
+9. **Vertical window mullion grazed Santa's reflection on desktop doorway framing (`m7-computer.png`):** Reflection sat slightly too far left (`-1.24`). **Fixed:** centered `ghost` cleanly inside the left-middle glass pane (`tour.x - 1.02`) in `game/js/world.js` so both 1440 px and 390 px frame his awake eyes unobstructed.
+10. **Entering Santa's hall during an overridden Storm left the HUD weather badge on `STORM`:** Hall lighting reset to Day while `rules.currentMood` stayed overridden. **Fixed:** synced `rules.currentMood = 'day'` and skipped outdoor clock advancement while `world.inSantaHall` is true in `game/js/main.js`.
+
+### What I Would Do Next
+
+- Author bespoke indoor parlour coats for the five Bunker Row residents so they shed their outdoor hooded parkas inside their warm salons.
+- Add curved low-poly snowbanks along road cut-ins so the transition from open drifts to packed lantern paths reads even more organically at 38 m/s.
+- Extend `art-direction/js/styles.js` (with owner approval) so Storm's `gust` shader uniform scales smoothly to 0 in `reducedMotion` instead of freezing static diagonal wind lines.
+
+## Five Small Surprises for the Owner (Easy to Veto Any)
+
+1. **Crisp woodcut snow tracks (`makeSnowTracks` in `game/js/world.js`):** Twin slate-ink runner and ski marks trail behind you across open bare-paper snow (1 instanced layer-1 draw call, 88 tris).
+2. **Husky frost breath puffs (`breath` specks in `game/js/world.js`):** When you brake to a stop in the cold, tiny bare-paper puffs of steam rise from all six huskies' muzzles (off in Reduced motion).
+3. **Ledger turns away from the eastern ridge (`makeDogPack` in `game/js/world.js`):** Whenever you stop near your settlement or the ridge, Ledger quietly angles his muzzle away from the camp bearing `(-215, 575)`.
+4. **Distant dusk bell echoing down to the valley (`game/js/main.js`):** When Day turns to Night on the valley floor, a faint bronze bell (`playCityBell(0.32)`) drifts down from above the clouds right as the unmarked supply sleigh leaves the ridge.
+5. **Quiet crimson lapel pin (`makeLapelPin` in `game/js/world.js`):** Once Santa gives you the Red Coat Pin at the end of his tour, a tiny red dot appears unannounced on your musher's coat lapel (documented in `game/js/red.js`).
 
 ## Santa Signs (For the Owner Only)
 
@@ -53,7 +82,7 @@ Every sign from the `ART-DIRECTION.md` table is implemented quietly without any 
 
 ## What's Left
 
-- Milestone 8: Make it last — procedural Web Audio soundscape (runners on snow, huskies, wind, bells, low choir turning into machinery), keyboard Settings page (`Softer print`, `No lines`, `Reduced motion`, `Text size`, `Sound`), 1-hour 4× watch-me-play audit + fixing the 10 worst findings, and five small surprises for the owner.
+- All 8 first-playable milestones are complete, verified, and pushed to `gemini/first-playable` (not merged).
 
 ## Ideas for the Owner
 

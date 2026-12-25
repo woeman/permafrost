@@ -6,6 +6,7 @@ import {
   interactNeighbour, recordTravelProgress,
   TOTAL_VALLEY_LAMPS, townLitLamps, campLitLamps, placeSettlementBuilding,
   nextResidentErrand, acceptErrand, declineErrand, completeErrand, errandStatus, interactWorker,
+  cyclePrintMode, currentPrintMode, cycleTextSize, currentTextSize,
 } from '../js/rules.js';
 import { applySaveData, serializeSave, loadSave, writeSave } from '../js/save.js';
 import { TRADES, BUILD_COSTS } from '../content/things.js';
@@ -331,6 +332,25 @@ test('Santa hall tour is ~4 minutes, speeds up subtly past the closed side door,
   const totalSec = pauseTotal + walkDist / HALL_SPEEDS.santaNormal;
   assert.ok(totalSec >= 210 && totalSec <= 280, `Expected ~4 min unhurried tour, got ${totalSec.toFixed(1)}s`);
   assert.ok(HALL_TOUR.some(b => b.givesGift), 'tour must finish by giving the red gift');
+});
+
+test('Milestone 8 settings (print lines, reduced motion, text size, sound) cycle and persist cleanly', () => {
+  const rules = createRulesState();
+  assert.equal(currentPrintMode(rules).lines, 1.0);
+  assert.equal(cyclePrintMode(rules).lines, 0.5); // Softer print
+  assert.equal(cyclePrintMode(rules).lines, 0.0); // No lines
+  assert.equal(currentTextSize(rules).id, 'normal');
+  assert.equal(cycleTextSize(rules).id, 'large');
+  assert.equal(cycleTextSize(rules).id, 'xlarge');
+  rules.reducedMotion = true;
+  rules.soundOn = false;
+
+  const raw = JSON.stringify(serializeSave(rules));
+  const back = applySaveData(raw).rules;
+  assert.equal(currentPrintMode(back).lines, 0.0);
+  assert.equal(currentTextSize(back).id, 'xlarge');
+  assert.equal(back.reducedMotion, true);
+  assert.equal(back.soundOn, false);
 });
 
 

@@ -55,7 +55,19 @@ function makeDogPack(scene, style, lod, count = 6) {
 
       for (let i = 0; i < dogs.length; i++) {
         const d = dogs[i];
-        const campAvoid = d.habit === 'avoidsCamp' ? 0.12 : 0;
+        // Surprise #3: Ledger quietly angles his head away from the camp ridge (-215, 575) whenever stopped!
+        let campAvoid = 0;
+        if (d.habit === 'avoidsCamp') {
+          if (teamSpeed < 2.2) {
+            const toCamp = Math.atan2(PLACES.camp.x - d.x, PLACES.camp.z - d.z);
+            let rel = toCamp - d.yaw;
+            while (rel > Math.PI) rel -= TAU;
+            while (rel < -Math.PI) rel += TAU;
+            campAvoid = rel >= 0 ? -0.58 : 0.58;
+          } else {
+            campAvoid = 0.12;
+          }
+        }
         const lookYaw = d.lookBack * (d.side > 0 ? 1.85 : -1.85);
         const shakeRoll = d.shake * Math.sin(t * 36 + i) * 0.28;
         const rate = mix(0.8, 3.6, clamp(teamSpeed / 30, 0, 1)) * (d.habit === 'bouncy' ? 1.08 : 1.0);
@@ -114,7 +126,7 @@ function makeScarf(style, parent, at, len = 1.55) {
   const cs = new Float32Array(a.count * 3);
   for (let i = 0; i < a.count; i++) cs.set([c.r, c.g, c.b], i * 3);
   g.setAttribute('color', new THREE.BufferAttribute(cs, 3));
-  const m = new THREE.Mesh(g, style.material('solid'));
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   m.position.set(...at);
   m.castShadow = true;
   m.frustumCulled = false;
@@ -821,6 +833,60 @@ function makeSkyLayer(scene, style, isPhone) {
   };
 }
 
+// Surprise #1 (Fix #3): Crisp slate-block snow runner & ski tracks carved behind the player (1 instanced draw call on layer 1, 88 tris!).
+function makeSnowTracks(scene, style, count = 44) {
+  const geo = new THREE.PlaneGeometry(0.16, 1.5);
+  geo.rotateX(-Math.PI / 2);
+  const c = style.colour('rock'); // mid-slate in Day woodcut so tracks print clearly on bare-paper snow!
+  const n = geo.attributes.position.count;
+  const cols = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) cols.set([c.r, c.g, c.b], i * 3);
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  const mesh = new THREE.InstancedMesh(geo, style.material('solid'), count);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.frustumCulled = false;
+  mesh.layers.set(1);
+  const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+  for (let i = 0; i < count; i++) mesh.setMatrixAt(i, zeroM);
+  mesh.instanceMatrix.needsUpdate = true;
+  scene.add(mesh);
+
+  let head = 0, lastX = 1e9, lastZ = 1e9;
+  const q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), p = V(), s = V(1, 1, 1), m = new THREE.Matrix4();
+
+  return {
+    update(player) {
+      const active = (player.mode === 'sleigh' || player.mode === 'skis') && player.grounded && player.speed > 2.2;
+      mesh.visible = player.mode !== 'flying' && player.mode !== 'terrace';
+      if (!active) return;
+      if (Math.hypot(player.x - lastX, player.z - lastZ) < 1.35) return;
+      lastX = player.x; lastZ = player.z;
+      const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
+      const halfW = player.mode === 'skis' ? 0.14 : 0.36;
+      e.set(player.pitch, player.yaw, 0, 'YXZ');
+      q.setFromEuler(e);
+      for (const side of [1, -1]) {
+        const tx = player.x + rx * (side * halfW);
+        const tz = player.z + rz * (side * halfW);
+        m.compose(p.set(tx, h(tx, tz) + 0.08, tz), q, s);
+        mesh.setMatrixAt(head, m);
+        head = (head + 1) % count;
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+// Surprise #5: Small red coat pin worn quietly on the musher's lapel once Santa gives it (recorded in red.js).
+function makeLapelPin(style) {
+  const k = new Kit();
+  k.add('red', ball(0.048, 7), { p: [0.09, 1.24, 0.21] });
+  const m = k.build(style, { shadow: false });
+  m.visible = false;
+  return m;
+}
+
 // Unasked crimson ribbon tied onto the player's sleigh bow once their name is on the gate list (red.js).
 function makeSleighRibbon(style) {
   const k = new Kit();
@@ -1204,9 +1270,9 @@ function createSantaHall(style, isPhone) {
     him.rotation.y = -0.16 + Math.sin(t * 0.35) * 0.025;
     head.rotation.set(-0.04 + Math.sin(t * 0.45) * 0.02, -0.05, 0.02, 'YXZ');
 
-    // Reflection stays cleanly centered inside a window pane (clear of mullions), eyes WIDE OPEN facing you!
-    ghost.position.set(clamp(tour.x - 1.24, -1.35, 1.35), 0.44, Z - 0.52);
-    ghost.rotation.y = 0.16 + Math.sin(t * 0.12) * 0.03;
+    // Fix #10: Center reflection cleanly inside the left-middle glass pane clear of vertical mullions on BOTH 1440px and 390px!
+    ghost.position.set(clamp(tour.x - 1.02, -1.15, 1.15), 0.44, Z - 0.52);
+    ghost.rotation.y = 0.14 + Math.sin(t * 0.12) * 0.03;
 
     // Marching workers outside window: span = 96 m, speed = 0.52 m/s (<< 1.30 m/s!)
     const span = 96;
@@ -1314,6 +1380,8 @@ export function createWorld(isPhone) {
   sledGroup.add(sleighRibbon);
   const riderMusher = get('musher', lod).build(DAY);
   riderMusher.position.set(0, 0.06, -1.12);
+  const riderPin = makeLapelPin(DAY);
+  riderMusher.add(riderPin);
   sledGroup.add(riderMusher);
   const updateRiderScarf = makeScarf(DAY, riderMusher, [0, 1.38, -0.1]);
 
@@ -1333,6 +1401,8 @@ export function createWorld(isPhone) {
 
   const footGroup = new THREE.Group();
   footGroup.add(get('musher', lod).build(DAY));
+  const footPin = makeLapelPin(DAY);
+  footGroup.add(footPin);
   const updateFootScarf = makeScarf(DAY, footGroup, [0, 1.44, -0.1], 1.25);
   footGroup.visible = false;
   scene.add(footGroup);
@@ -1464,11 +1534,13 @@ export function createWorld(isPhone) {
     world.nearLamps = nearLamps;
   }
 
-  // Layer 1 particles: snow spray, wind flakes, settlement smoke + camp chimney smoke
+  // Layer 1 particles: snow spray, wind flakes, settlement/camp smoke, husky frost breath (Surprise #2), snow tracks (Surprise #1)
   const spray = specks(isPhone ? 120 : 220, DAY.colour('snow').clone());
   const wind = specks(isPhone ? 60 : 110, DAY.colour('snow').clone());
   const smoke = specks(isPhone ? 55 : 90, DAY.colour('cloud').clone().multiplyScalar(0.9));
-  scene.add(spray, wind, smoke);
+  const breath = specks(18, DAY.colour('snow').clone());
+  const tracks = makeSnowTracks(scene, DAY, isPhone ? 36 : 56);
+  scene.add(spray, wind, smoke, breath);
 
   // Active mood state (strictly Day, Night, or Storm — never a mixture!)
   let currentMood = 'day';
@@ -1603,13 +1675,16 @@ export function createWorld(isPhone) {
       if (smallFindsMesh) smallFindsMesh.visible = !highAlt;
       skyLayer.update(t, player.y > 70 || isFlying || isTerrace);
 
+      // Fix #8: Track sky dome Y with player elevation so the bright horizon band stays cleanly at eye level across every ridge!
       const skyKey = (currentMood === 'day' && useCloudDome) ? 'clouds' : currentMood;
       const activeDome = domes[skyKey];
-      activeDome.position.set(player.x, (isFlying || isTerrace) ? player.y * 0.82 : 0, player.z);
+      activeDome.position.set(player.x, (isFlying || isTerrace) ? player.y * 0.82 : player.y + 4, player.z);
       activeDome.material.uniforms.time.value = t;
       wall.userData.sweep(t);
       wall.userData.setGateOpen(!!rules?.gateUnlocked && player.z > 820, dt);
       sleighRibbon.visible = !!rules?.gateUnlocked;
+      riderPin.visible = !!rules?.santaGiftReceived;
+      footPin.visible = !!rules?.santaGiftReceived;
       people.update(player, t);
       if (rules) {
         town.update(t, dt, rules);
@@ -1785,6 +1860,25 @@ export function createWorld(isPhone) {
         const ahead = 26 - ((t * (spd + hash(i, 3) * 6) + hash(i, 4) * span) % span);
         const across = (hash(i, 1) - 0.5) * 32;
         return [player.x + fx * ahead + rx * across, player.y + 0.5 + hash(i, 2) * 7.5, player.z + fz * ahead + rz * across, 0.035 + hash(i, 5) * 0.05, inStorm ? 0.85 : clamp((player.speed - 9) / 14, 0, 0.72)];
+      });
+
+      // Surprise #1: Snow runner & ski tracks carved gently behind the player
+      tracks.update(player);
+
+      // Surprise #2: Gentle frost breath puffs rising from the six huskies' muzzles when stopped in the cold
+      const showBreath = !reducedMotion && showHuskyTeam && (player.mode === 'sleigh' ? player.speed : player.sleigh.speed) < 2.2;
+      breath.fill(i => {
+        if (!showBreath) return [player.x, player.y - 40, player.z, 0, 0];
+        const dog = player.dogs[i % player.dogs.length];
+        const a = (t * 0.65 + (i / 18) + dog.phase) % 1;
+        const dfx = Math.sin(dog.yaw), dfz = Math.cos(dog.yaw);
+        return [
+          dog.x + dfx * (0.92 + a * 0.35),
+          dog.y + 0.92 + a * 0.62,
+          dog.z + dfz * (0.92 + a * 0.35),
+          0.08 + a * 0.24,
+          0.52 * (1 - a) * smooth(0, 0.18, a),
+        ];
       });
 
       // Rising smoke beacon from Your Settlement fire & chimneys + Camp chimneys

@@ -1,15 +1,43 @@
-// Procedural Web Audio sound engine (expanded into the full soundscape in Milestone 8).
-// Milestone 3 provides the single low carved bell on new trade levels (Section 8.1).
+// Full procedural Web Audio soundscape (Milestone 8) — 100% synthesized in code, zero audio files.
+// Includes: runners/skis on snow, husky barks & panting, wind, bells (level-up, belfry, sky city),
+// workshop hammering, gathering strikes, and a low choir that subtly turns out to be the machinery.
+
+import { clamp, mix } from '../../art-direction/js/kit.js';
 
 let ctx = null;
 let muted = false;
+let master = null;
+let ambient = null; // continuous nodes lazily started on first audio unlock
+
+function makeNoiseBuffer(c, seconds = 2.5) {
+  const len = Math.floor(c.sampleRate * seconds);
+  const buf = c.createBuffer(1, len, c.sampleRate);
+  const ch = buf.getChannelData(0);
+  // Pink-ish smooth noise (deterministic LCG so audio never depends on Math.random)
+  let seed = 0x51a7c3d1;
+  let b0 = 0, b1 = 0, b2 = 0;
+  for (let i = 0; i < len; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const white = (seed / 0xffffffff) * 2 - 1;
+    b0 = 0.997 * b0 + white * 0.029;
+    b1 = 0.985 * b1 + white * 0.032;
+    b2 = 0.950 * b2 + white * 0.048;
+    ch[i] = clamp((b0 + b1 + b2 + white * 0.14) * 0.9, -1, 1);
+  }
+  return buf;
+}
 
 function ensureAudio() {
   if (muted || typeof window === 'undefined') return null;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
   if (!ctx) {
-    try { ctx = new AC(); } catch { return null; }
+    try {
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : 0.72;
+      master.connect(ctx.destination);
+    } catch { return null; }
   }
   if (ctx.state === 'suspended') {
     try { ctx.resume(); } catch {}
@@ -17,15 +45,228 @@ function ensureAudio() {
   return ctx;
 }
 
-export function setMuted(m) { muted = !!m; }
+function ensureAmbient() {
+  const c = ensureAudio();
+  if (!c || !master) return null;
+  if (ambient) return ambient;
+
+  const noiseBuf = makeNoiseBuffer(c, 3.0);
+
+  // 1) Runners / ski edges on snow: band-pass filtered crisp snow hiss
+  const runSrc = c.createBufferSource();
+  runSrc.buffer = noiseBuf;
+  runSrc.loop = true;
+  const runFilter = c.createBiquadFilter();
+  runFilter.type = 'bandpass';
+  runFilter.frequency.value = 1100;
+  runFilter.Q.value = 1.1;
+  const runGain = c.createGain();
+  runGain.gain.value = 0.0001;
+  runSrc.connect(runFilter);
+  runFilter.connect(runGain);
+  runGain.connect(master);
+  runSrc.start();
+
+  // 2) Valley & storm wind: deep sweeping band-pass howl
+  const windSrc = c.createBufferSource();
+  windSrc.buffer = noiseBuf;
+  windSrc.loop = true;
+  const windFilter = c.createBiquadFilter();
+  windFilter.type = 'bandpass';
+  windFilter.frequency.value = 280;
+  windFilter.Q.value = 2.4;
+  const windGain = c.createGain();
+  windGain.gain.value = 0.0001;
+  windSrc.connect(windFilter);
+  windFilter.connect(windGain);
+  windGain.connect(master);
+  windSrc.start();
+
+  // 3) Low choir that turns out to be the machinery:
+  // Warm four-voice cathedral drone (A2-E3-A3-C#4) through a vowel formant filter,
+  // smoothly cross-modulated by a 1.65 Hz industrial piston/conveyor pulse + metallic sawtooth harmonic
+  // as you approach the camp chimneys, fly behind the statue, or pass the closed hall door!
+  const choirGain = c.createGain();
+  choirGain.gain.value = 0.0001;
+  const choirFormant = c.createBiquadFilter();
+  choirFormant.type = 'bandpass';
+  choirFormant.frequency.value = 420;
+  choirFormant.Q.value = 1.9;
+  const choirPulseGain = c.createGain();
+  choirPulseGain.gain.value = 1.0;
+
+  const choirFreqs = [110.0, 164.81, 220.0, 277.18];
+  const choirOscs = choirFreqs.map((f, i) => {
+    const o = c.createOscillator();
+    o.type = i % 2 === 0 ? 'sine' : 'triangle';
+    o.frequency.value = f;
+    const og = c.createGain();
+    og.gain.value = i === 0 ? 0.36 : 0.22;
+    o.connect(og);
+    og.connect(choirFormant);
+    o.start();
+    return o;
+  });
+
+  // Industrial machinery layer sharing the EXACT same fundamental (55 Hz & 110 Hz sawtooth + 1.65 Hz piston LFO)
+  const machOsc = c.createOscillator();
+  machOsc.type = 'sawtooth';
+  machOsc.frequency.value = 55.0;
+  const machFilter = c.createBiquadFilter();
+  machFilter.type = 'lowpass';
+  machFilter.frequency.value = 260;
+  const machGain = c.createGain();
+  machGain.gain.value = 0.0001;
+
+  const pistonLfo = c.createOscillator();
+  pistonLfo.type = 'sine';
+  pistonLfo.frequency.value = 1.65;
+  const pistonDepth = c.createGain();
+  pistonDepth.gain.value = 0.0;
+  pistonLfo.connect(pistonDepth);
+  pistonDepth.connect(choirPulseGain.gain);
+  pistonLfo.start();
+
+  machOsc.connect(machFilter);
+  machFilter.connect(machGain);
+  machGain.connect(choirPulseGain);
+  choirFormant.connect(choirPulseGain);
+  choirPulseGain.connect(choirGain);
+  choirGain.connect(master);
+  machOsc.start();
+
+  ambient = {
+    runFilter, runGain,
+    windFilter, windGain,
+    choirGain, choirFormant, choirOscs, machGain, machFilter, pistonDepth,
+    pantTick: 0,
+  };
+  return ambient;
+}
+
+export function setMuted(m) {
+  muted = !!m;
+  if (master && ctx) {
+    master.gain.setTargetAtTime(muted ? 0 : 0.72, ctx.currentTime, 0.05);
+  }
+}
+
 export function isMuted() { return muted; }
+
+// Unlock audio cleanly on first keyboard or pointer gesture
+export function unlockAudio() {
+  if (!muted) ensureAmbient();
+}
+
+// Per-frame procedural soundscape update
+export function updateSoundscape({
+  speed = 0,
+  lateralSpeed = 0,
+  grounded = true,
+  mode = 'sleigh',
+  mood = 'day',
+  altitude = 20,
+  aboveClouds = false,
+  inside = false,
+  inSantaHall = false,
+  nearCamp = 0,       // 0..1 proximity to the camp chimneys
+  nearSkyCity = 0,    // 0..1 proximity to Sky City / Santa's Hall
+  machineryReveal = 0,// 0..1 reveal factor (camp, back of statue, past closed hall door)
+  dt = 1 / 60,
+}) {
+  if (muted || !ctx || ctx.state !== 'running') return;
+  const amb = ensureAmbient();
+  if (!amb) return;
+  const now = ctx.currentTime;
+
+  // 1) Runners / skis on snow
+  const onSnow = !inside && grounded && (mode === 'sleigh' || mode === 'skis') && speed > 1.2;
+  const slideAmt = onSnow ? clamp(speed / 30, 0, 1) : 0;
+  const driftAmt = onSnow ? clamp(Math.abs(lateralSpeed) / 7, 0, 1) : 0;
+  const runVol = onSnow ? (0.015 + slideAmt * 0.085 + driftAmt * 0.075) * (mode === 'skis' ? 0.65 : 1.0) : 0.0001;
+  amb.runGain.gain.setTargetAtTime(runVol, now, 0.08);
+  amb.runFilter.frequency.setTargetAtTime(750 + slideAmt * 1150 + driftAmt * 650, now, 0.08);
+
+  // 2) Wind: rushes with speed & howls in Storm, drops to total silence above the clouds or indoors!
+  const stormAmt = (!inside && !aboveClouds && mood === 'storm') ? 1.0 : 0.0;
+  const windSpd = (!inside && !aboveClouds) ? clamp((speed - 4) / 34, 0, 1) : 0;
+  const windVol = (inside || aboveClouds) ? 0.0001 : Math.max(0.004, windSpd * 0.07 + stormAmt * 0.14);
+  amb.windGain.gain.setTargetAtTime(windVol, now, 0.16);
+  amb.windFilter.frequency.setTargetAtTime(210 + windSpd * 340 + stormAmt * 260, now, 0.18);
+
+  // 3) Low choir that turns out to be the machinery:
+  // Audible softly around the Sky City, Santa's Hall, or near the Camp ridge;
+  // when machineryReveal rises (near camp chimneys, behind Colossus, past closed hall door),
+  // the warm cathedral chord pulses mechanically and brings up the 55 Hz steam-piston undertone!
+  const dronePresence = clamp(Math.max(nearSkyCity * 0.75, inSantaHall ? 0.62 : 0, nearCamp * 0.9), 0, 1);
+  const rev = clamp(machineryReveal, 0, 1);
+  amb.choirGain.gain.setTargetAtTime(dronePresence > 0.02 ? 0.055 * dronePresence : 0.0001, now, 0.35);
+  amb.choirFormant.frequency.setTargetAtTime(mix(440, 290, rev), now, 0.35);
+  amb.machGain.gain.setTargetAtTime(dronePresence * rev * 0.16, now, 0.3);
+  amb.machFilter.frequency.setTargetAtTime(mix(140, 380, rev), now, 0.3);
+  amb.pistonDepth.gain.setTargetAtTime(rev * 0.42, now, 0.3);
+
+  // 4) Subtle husky panting rhythm while pulling the sleigh at speed
+  if (!inside && mode === 'sleigh' && speed > 8 && grounded) {
+    amb.pantTick += dt * (1.8 + speed * 0.06);
+    if (amb.pantTick >= 1.0) {
+      amb.pantTick -= 1.0;
+      playPant();
+    }
+  }
+}
+
+function playPant() {
+  if (muted || !ctx || ctx.state !== 'running' || !master) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(175, now);
+  osc.frequency.exponentialRampToValueAtTime(125, now + 0.055);
+  g.gain.setValueAtTime(0.014, now);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+  osc.connect(g);
+  g.connect(master);
+  osc.start(now);
+  osc.stop(now + 0.07);
+}
+
+// Husky bark when braking hard, calling dogs (C), or patting a dog (E)
+export function playBark(pitchScale = 1.0) {
+  const c = ensureAudio();
+  if (!c || !master) return;
+  const now = c.currentTime;
+  for (let b = 0; b < 2; b++) {
+    const t0 = now + b * 0.16;
+    const osc = c.createOscillator();
+    const filt = c.createBiquadFilter();
+    const g = c.createGain();
+    osc.type = 'sawtooth';
+    const base = (b === 0 ? 330 : 370) * pitchScale;
+    osc.frequency.setValueAtTime(base * 0.78, t0);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.42, t0 + 0.032);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.65, t0 + 0.11);
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(780 * pitchScale, t0);
+    filt.Q.value = 2.1;
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.095, t0 + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
+    osc.connect(filt);
+    filt.connect(g);
+    g.connect(master);
+    osc.start(t0);
+    osc.stop(t0 + 0.13);
+  }
+}
 
 // One low, unhurried carved bell when a trade reaches a new level. No fireworks.
 export function playLowBell() {
   const c = ensureAudio();
-  if (!c) return;
+  if (!c || !master) return;
   const now = c.currentTime;
-  const freqs = [196.0, 392.4, 587.2]; // warm low G3 bell + gentle bronze overtones
+  const freqs = [196.0, 392.4, 587.2];
   const gains = [0.16, 0.06, 0.025];
   freqs.forEach((f, i) => {
     const osc = c.createOscillator();
@@ -36,16 +277,38 @@ export function playLowBell() {
     g.gain.exponentialRampToValueAtTime(gains[i], now + 0.025);
     g.gain.exponentialRampToValueAtTime(0.0001, now + (i === 0 ? 2.4 : 1.1));
     osc.connect(g);
-    g.connect(c.destination);
+    g.connect(master);
     osc.start(now);
     osc.stop(now + 2.5);
+  });
+}
+
+// Deep bronze shift-change bell from the Sky City (also echoes faintly down in the valley at dusk!)
+export function playCityBell(volScale = 1.0) {
+  const c = ensureAudio();
+  if (!c || !master) return;
+  const now = c.currentTime;
+  const freqs = [146.83, 293.66, 352.0, 441.5];
+  const gains = [0.18, 0.075, 0.04, 0.022];
+  freqs.forEach((f, i) => {
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = i === 0 ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(f, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(gains[i] * volScale, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (i === 0 ? 3.8 : 1.9));
+    osc.connect(g);
+    g.connect(master);
+    osc.start(now);
+    osc.stop(now + 3.9);
   });
 }
 
 // Soft rhythmic workshop hammering heard nearby once the workshop is built.
 export function playHammer() {
   const c = ensureAudio();
-  if (!c) return;
+  if (!c || !master) return;
   const now = c.currentTime;
   const osc = c.createOscillator();
   const g = c.createGain();
@@ -55,14 +318,15 @@ export function playHammer() {
   g.gain.setValueAtTime(0.055, now);
   g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
   osc.connect(g);
-  g.connect(c.destination);
+  g.connect(master);
   osc.start(now);
   osc.stop(now + 0.09);
 }
+
 // Soft woodblock click when a gathering strike lands cleanly.
 export function playStrike(clean = true) {
   const c = ensureAudio();
-  if (!c) return;
+  if (!c || !master) return;
   const now = c.currentTime;
   const osc = c.createOscillator();
   const g = c.createGain();
@@ -72,7 +336,7 @@ export function playStrike(clean = true) {
   g.gain.setValueAtTime(0.11, now);
   g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
   osc.connect(g);
-  g.connect(c.destination);
+  g.connect(master);
   osc.start(now);
   osc.stop(now + 0.12);
 }

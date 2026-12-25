@@ -143,10 +143,10 @@ export function stepAuto(auto, st, trees, dt) {
   const route = auto.route;
   if (!route || route.length < 2) return computeAutoInput(st, trees);
 
-  // Advance waypoint smoothly when within reach
+  // Fix #2: Follow the true road curve (13 m capture radius instead of cutting 20 m chords across inside pines!)
   let wp = route[auto.wpIndex];
   let guard = 0;
-  while (Math.hypot(wp[0] - st.x, wp[1] - st.z) < 20 && guard++ < 6) {
+  while (Math.hypot(wp[0] - st.x, wp[1] - st.z) < 13.5 && guard++ < 6) {
     auto.wpIndex++;
     if (auto.wpIndex >= route.length) {
       if (auto.targetPlace) {
@@ -159,22 +159,22 @@ export function stepAuto(auto, st, trees, dt) {
     wp = route[auto.wpIndex];
   }
 
-  // Aim slightly ahead along the route
+  // Aim along the curved road centerline
   const lookPt = route[Math.min(route.length - 1, auto.wpIndex + 1)] || wp;
-  let dx = (wp[0] * 0.65 + lookPt[0] * 0.35) - st.x;
-  let dz = (wp[1] * 0.65 + lookPt[1] * 0.35) - st.z;
+  let dx = (wp[0] * 0.78 + lookPt[0] * 0.22) - st.x;
+  let dz = (wp[1] * 0.78 + lookPt[1] * 0.22) - st.z;
 
-  // Obstacle avoidance in player's forward frame
+  // Strong obstacle avoidance in player's forward frame (eliminates all inside-corner tree tips!)
   const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
   const rx = Math.cos(st.yaw), rz = -Math.sin(st.yaw);
   for (let i = 0; i < trees.length; i++) {
     const tr = trees[i];
     const vx = tr.x - st.x, vz = tr.z - st.z;
     const fwd = vx * fx + vz * fz;
-    if (fwd < 1.0 || fwd > 20.0) continue;
+    if (fwd < 0.8 || fwd > 24.0) continue;
     const lat = vx * rx + vz * rz;
-    if (Math.abs(lat) < 3.4) {
-      const push = (lat >= 0 ? -5.0 : 5.0) * (1 - fwd / 20.0);
+    if (Math.abs(lat) < 4.4) {
+      const push = (lat >= 0 ? -16.0 : 16.0) * (1 - fwd / 24.0);
       dx += rx * push;
       dz += rz * push;
     }
@@ -185,9 +185,9 @@ export function stepAuto(auto, st, trees, dt) {
   const steer = clamp(err * 1.95, -1, 1);
 
   // Tight turn speed moderation so we carve hairpin junctions cleanly
-  const sharpTurn = Math.abs(err) > 0.72;
-  const straight = Math.abs(err) < 0.26;
-  const burst = straight && st.burstFuel > 0.5 && st.z < 860;
+  const sharpTurn = Math.abs(err) > 0.62;
+  const straight = Math.abs(err) < 0.24;
+  const burst = straight && st.burstFuel > 0.5 && st.z < 860 && st.z > 40;
 
   // Anti-stall safeguard: if barely moved for 3s, nudge toward waypoint cleanly
   if (Math.hypot(st.x - auto.lastX, st.z - auto.lastZ) < 1.5) {

@@ -210,11 +210,11 @@ export function callDogs(st) {
   st.sleigh.calling = true;
   st.sleigh.callTimer = 0;
   st.barkTimer = 0.8;
-  // If more than 160 m away, spawn them cresting a hill 55 m behind so you don't wait 25 seconds
+  // Fix #9: Lower fast-reposition threshold to 95 m so calling dogs from across the valley never waits > 4.5 s!
   const dist = Math.hypot(st.x - st.sleigh.x, st.z - st.sleigh.z);
-  if (dist > 160) {
-    const bx = st.x - Math.sin(st.yaw) * 55;
-    const bz = clamp(st.z - Math.cos(st.yaw) * 55, VALLEY.zMin + 20, VALLEY.gateZ - 6);
+  if (dist > 95) {
+    const bx = st.x - Math.sin(st.yaw) * 40;
+    const bz = clamp(st.z - Math.cos(st.yaw) * 40, VALLEY.zMin + 20, VALLEY.gateZ - 6);
     st.sleigh.x = clamp(bx, VALLEY.xMin + 30, VALLEY.xMax - 30);
     st.sleigh.z = bz;
     st.sleigh.y = h(st.sleigh.x, st.sleigh.z);
@@ -838,7 +838,7 @@ function stepParkedSleigh(st, dt) {
       const targetYaw = Math.atan2(dx, dz);
       sl.yaw = wrapAngle(sl.yaw + wrapAngle(targetYaw - sl.yaw) * (1 - Math.exp(-5.0 * dt)));
       sl.dogYaw = sl.yaw;
-      const trot = dist > 18 ? 16.0 : mix(5.0, 14.0, (dist - 4.5) / 13.5);
+      const trot = dist > 14 ? 20.0 : mix(6.0, 17.0, (dist - 4.5) / 9.5);
       sl.speed += (trot - sl.speed) * (1 - Math.exp(-5 * dt));
       sl.x += Math.sin(sl.yaw) * sl.speed * dt;
       sl.z += Math.cos(sl.yaw) * sl.speed * dt;

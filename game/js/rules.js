@@ -20,6 +20,12 @@ export const PRINT_MODES = [
   { id: 'none',   label: 'No lines',     lines: 0.0 },
 ];
 
+export const TEXT_SIZES = [
+  { id: 'normal', label: 'Normal',      scale: 1.0 },
+  { id: 'large',  label: 'Large',       scale: 1.18 },
+  { id: 'xlarge', label: 'Extra large', scale: 1.35 },
+];
+
 // Section 8.1 exact experience formula: Math.round(40 * Math.pow(n - 1, 1.9))
 export function xpForLevel(level) {
   const n = clamp(Math.floor(level), 1, MAX_LEVEL);
@@ -49,6 +55,8 @@ export function createRulesState() {
   for (const id of TRADE_IDS) xp[id] = 0;
   return {
     printModeIndex: 0,
+    textSizeIndex: 0,
+    soundOn: true,
     reducedMotion: false,
     bestRunTime: null,
     worldTime: 120,
@@ -148,6 +156,15 @@ export function cyclePrintMode(rules) {
 
 export function currentPrintMode(rules) {
   return PRINT_MODES[rules.printModeIndex] || PRINT_MODES[0];
+}
+
+export function cycleTextSize(rules) {
+  rules.textSizeIndex = ((rules.textSizeIndex || 0) + 1) % TEXT_SIZES.length;
+  return TEXT_SIZES[rules.textSizeIndex];
+}
+
+export function currentTextSize(rules) {
+  return TEXT_SIZES[rules.textSizeIndex || 0] || TEXT_SIZES[0];
 }
 
 export function tradeLevel(rules, tradeId) {
@@ -424,7 +441,8 @@ export function computeMood(worldTime, override = null) {
   const dayIndex = Math.floor(worldTime / DAY_LENGTH);
   const tod = ((worldTime % DAY_LENGTH) + DAY_LENGTH) % DAY_LENGTH;
   const isStormDay = dayIndex > 0 && ((dayIndex % 3 === 2) || hash(dayIndex + 1, 19) < 0.12);
-  if (isStormDay && tod >= 340 && tod < 560) return 'storm';
+  // Fix #4: Storm runs mid-morning to mid-afternoon (210..430) leaving ~3 min of crisp sunlit snow before dusk!
+  if (isStormDay && tod >= 210 && tod < 430) return 'storm';
   return tod < 600 ? 'day' : 'night';
 }
 

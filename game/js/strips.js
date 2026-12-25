@@ -8,7 +8,7 @@ import { STATIONS } from '../content/talk.js';
 import {
   MAP_COLS, MAP_ROWS, isExplored,
   tradeLevel, xpForLevel, nextUnlock, packCapacity, packUsed, countItem, nextBuildStep, hasCost,
-  activeErrandTitle,
+  activeErrandTitle, currentPrintMode, currentTextSize,
 } from './rules.js';
 
 const PAT_LINES = [
@@ -59,6 +59,7 @@ export function createStrips() {
   const elBuildName = document.getElementById('build-name');
   const elBuildCost = document.getElementById('build-cost');
   const elMenu = document.getElementById('strip-menu');
+  const elSettings = document.getElementById('strip-settings');
   const elMap = document.getElementById('strip-map');
   const elPack = document.getElementById('strip-pack');
   const elPackItems = document.getElementById('pack-items');
@@ -68,6 +69,11 @@ export function createStrips() {
   const mapCtx = mapCanvas.getContext('2d');
   const elRoller = document.getElementById('ink-roller');
   const elMenuItems = [...document.querySelectorAll('#menu-list .menu-item')];
+  const elSettingItems = [...document.querySelectorAll('#settings-list .menu-item')];
+  const elSetLines = document.getElementById('set-lines');
+  const elSetMotion = document.getElementById('set-motion');
+  const elSetText = document.getElementById('set-text');
+  const elSetSound = document.getElementById('set-sound');
 
   let drivingQuiet = 0;
   let speechTimer = 0;
@@ -78,9 +84,11 @@ export function createStrips() {
   let lastFinished = false;
   let lastMoodShown = 'day';
   let menuOpen = false;
+  let settingsOpen = false;
   let mapOpen = false;
   let packOpen = false;
   let menuIndex = 0;
+  let settingsIndex = 0;
   let packIndex = 0;
   let tipCount = 0;
   let roller = null;
@@ -124,8 +132,8 @@ export function createStrips() {
   }
 
   function closeAllOverlays() {
-    menuOpen = mapOpen = packOpen = false;
-    elMenu.hidden = elMap.hidden = elPack.hidden = true;
+    menuOpen = settingsOpen = mapOpen = packOpen = false;
+    elMenu.hidden = elSettings.hidden = elMap.hidden = elPack.hidden = true;
   }
 
   function setMenuOpen(open) {
@@ -133,6 +141,40 @@ export function createStrips() {
     menuOpen = open;
     elMenu.hidden = !open;
     if (open) renderMenu();
+  }
+
+  function setSettingsOpen(open, rules = null) {
+    if (open) closeAllOverlays();
+    settingsOpen = open;
+    elSettings.hidden = !open;
+    if (open) renderSettings(rules);
+  }
+
+  function renderSettings(rules = null) {
+    elSettingItems.forEach((btn, i) => {
+      btn.classList.toggle('selected', i === settingsIndex);
+      btn.setAttribute('aria-current', i === settingsIndex ? 'true' : 'false');
+    });
+    if (rules) {
+      if (elSetLines) elSetLines.textContent = currentPrintMode(rules).label;
+      if (elSetMotion) elSetMotion.textContent = rules.reducedMotion ? 'On' : 'Off';
+      if (elSetText) elSetText.textContent = currentTextSize(rules).label;
+      if (elSetSound) elSetSound.textContent = rules.soundOn !== false ? 'On' : 'Muted';
+    }
+  }
+
+  function moveSettings(dir, rules = null) {
+    settingsIndex = (settingsIndex + dir + elSettingItems.length) % elSettingItems.length;
+    renderSettings(rules);
+  }
+
+  function getSelectedSetting() {
+    return elSettingItems[settingsIndex]?.dataset.setting || 'back';
+  }
+
+  function applyTextScale(rules) {
+    const ts = currentTextSize(rules);
+    document.documentElement.style.setProperty('--text-scale', String(ts.scale));
   }
 
   function setMapOpen(open, player = null, rules = null) {
@@ -427,7 +469,7 @@ export function createStrips() {
       if (levelTimer === 0) elLevel.hidden = true;
     }
 
-    const overlay = menuOpen || mapOpen || packOpen;
+    const overlay = menuOpen || settingsOpen || mapOpen || packOpen;
     const driving = player.speed > 5.0 && !overlay && !player.finished && !gather;
     if (driving) drivingQuiet += dt;
     else drivingQuiet = 0;
@@ -602,14 +644,13 @@ export function createStrips() {
       elAction.hidden = true;
     }
 
-    if (menuOpen && opts.printModeLabel) {
-      const pBtn = document.querySelector('#menu-list [data-action="lines"]');
-      if (pBtn) pBtn.textContent = `Print lines: ${opts.printModeLabel}`;
+    if (menuOpen) {
       const aBtn = document.querySelector('#menu-list [data-action="auto"]');
       if (aBtn) aBtn.textContent = auto.active ? 'Stop watching' : 'Watch me play (P)';
       const mBtn = document.querySelector('#menu-list [data-action="mood"]');
       if (mBtn) mBtn.textContent = `Weather: ${rules.currentMood}`;
     }
+    if (settingsOpen) renderSettings(rules);
   }
 
   return {
@@ -621,12 +662,16 @@ export function createStrips() {
     hideSpeech,
     showLevelUp,
     setMenuOpen,
+    setSettingsOpen,
     setMapOpen,
     setPackOpen,
     moveMenu,
+    moveSettings,
     movePack,
     selectedPackItem,
     getSelectedAction,
+    getSelectedSetting,
+    applyTextScale,
     startGather,
     strikeGather,
     cancelGather,
@@ -636,6 +681,7 @@ export function createStrips() {
     isGathering: () => !!gather,
     getSpeaker: () => speaker,
     isMenuOpen: () => menuOpen,
+    isSettingsOpen: () => settingsOpen,
     isMapOpen: () => mapOpen,
     isPackOpen: () => packOpen,
     isSpeechOpen: () => !elSpeech.hidden,

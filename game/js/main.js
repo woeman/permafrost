@@ -9,7 +9,8 @@ import { createAutoState, startAutoTour, buildPlaceRoute, stepAuto } from './aut
 import { createWorld } from './world.js';
 import { createStrips } from './strips.js';
 import {
-  createRulesState, cyclePrintMode, currentPrintMode, advanceClock, revealMap,
+  createRulesState, cyclePrintMode, currentPrintMode, cycleTextSize, currentTextSize,
+  advanceClock, revealMap,
   performGather, interactNeighbour, recordTravelProgress, eatItem,
   tradeLevel, addNoticing, packUsed, packCapacity,
   placeSettlementBuilding, nextBuildStep, townLitLamps, campLitLamps, addItem,
@@ -21,7 +22,10 @@ import { HALL_TOUR, HALL_SPEEDS, HALL_LANDMARKS, SANTA_CAMP_REPLIES, MAILBOX_CAR
 import { TOWN_CENTER } from './town.js';
 import { PROPOSALS, OPEN } from './open.js';
 import { loadSave, writeSave } from './save.js';
-import { playLowBell, playStrike, playHammer } from './sound.js';
+import {
+  unlockAudio, setMuted, updateSoundscape,
+  playLowBell, playCityBell, playBark, playStrike, playHammer,
+} from './sound.js';
 
 const canvas = document.getElementById('game-canvas');
 const isPhone = () => window.innerWidth < 700;
@@ -43,8 +47,11 @@ const painter = new Painter(renderer);
 
 const loaded = loadSave();
 const rules = loaded.rules || createRulesState();
-rules.reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+if (!loaded.ok || !localStorage.getItem('permafrost-1')) {
+  rules.reducedMotion = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
 painter.lines = currentPrintMode(rules).lines;
+setMuted(rules.soundOn === false);
 
 const world = createWorld(isPhone());
 world.town.syncFromRules(rules);
@@ -52,8 +59,9 @@ const player = createSleighState(4);
 const camState = createCameraState();
 const auto = createAutoState();
 const strips = createStrips();
+strips.applyTextScale(rules);
 
-revealMap(rules, player.x, player.z, 175);
+revealMap(rules, player.x, player.z, 205);
 if (rules.currentMood && rules.currentMood !== 'day') world.applyMood(rules.currentMood);
 
 function persist() {
@@ -150,7 +158,7 @@ function presentSantaBeat(step) {
   const line = beat.dynamic ? santaMemoryLine(rules) : beat.line;
   if (beat.ringBell && world.santaHall.tour.lastBellStep !== idx) {
     world.santaHall.tour.lastBellStep = idx;
-    playLowBell();
+    playCityBell(0.85);
   }
   if (beat.givesGift && !rules.santaGiftReceived) {
     rules.santaGiftReceived = true;
@@ -208,7 +216,7 @@ function handleActionKey() {
   if (player.mode === 'flying') {
     const landed = landFromFlight(player);
     if (landed === 'terrace') {
-      playLowBell();
+      playCityBell(0.9);
       world.applyMood('day');
       rules.currentMood = 'day';
     } else if (landed === 'valley') {
@@ -222,6 +230,7 @@ function handleActionKey() {
       auto.active = false;
       world.enterSantaHall(true);
       rules.santaVisited = true;
+      rules.currentMood = 'day';
       camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
       presentSantaBeat(0);
       persist();
@@ -348,10 +357,13 @@ function handleActionKey() {
     return;
   }
   patPressed = true;
+  if (player.mode === 'sleigh' && player.speed < 3.2) playBark(1.18);
 }
 
 function bindKeyboard() {
+  window.addEventListener('pointerdown', () => unlockAudio(), { passive: true });
   window.addEventListener('keydown', e => {
+    unlockAudio();
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key.toLowerCase();
 
@@ -364,6 +376,7 @@ function bindKeyboard() {
         strips.showSpeech(offer.resident.name, offer.errand.decline, 3.8);
       } else if (world.town.cursor.active) world.town.closeBuildMode();
       else if (strips.isGathering()) strips.cancelGather();
+      else if (strips.isSettingsOpen()) { strips.setSettingsOpen(false); strips.setMenuOpen(true); persist(); }
       else if (strips.isMapOpen()) strips.setMapOpen(false);
       else if (strips.isPackOpen()) strips.setPackOpen(false);
       else if (strips.isMenuOpen()) { strips.setMenuOpen(false); persist(); }
@@ -372,7 +385,7 @@ function bindKeyboard() {
       return;
     }
 
-    if (k === 'b' && !strips.isMenuOpen() && !strips.isGathering() && !strips.isMapOpen() && !strips.isPackOpen()) {
+    if (k === 'b' && !strips.isMenuOpen() && !strips.isSettingsOpen() && !strips.isGathering() && !strips.isMapOpen() && !strips.isPackOpen()) {
       e.preventDefault();
       if (world.inSantaHall) {
         world.exitSantaHall();
@@ -411,6 +424,13 @@ function bindKeyboard() {
           persist();
         }
       }
+      return;
+    }
+
+    if (strips.isSettingsOpen()) {
+      if (k === 'w' || k === 'arrowup') { e.preventDefault(); strips.moveSettings(-1, rules); }
+      else if (k === 's' || k === 'arrowdown') { e.preventDefault(); strips.moveSettings(1, rules); }
+      else if (k === 'e' || k === 'enter' || k === ' ') { e.preventDefault(); activateSetting(strips.getSelectedSetting()); }
       return;
     }
 
@@ -469,7 +489,10 @@ function bindKeyboard() {
         askSantaAboutCamp();
         return;
       }
-      if (callDogs(player)) strips.showSpeech('The Team', 'Six heads lift across the snow and turn towards you.', 2.6);
+      if (callDogs(player)) {
+        playBark(1.06);
+        strips.showSpeech('The Team', 'Six heads lift across the snow and turn towards you.', 2.6);
+      }
       return;
     }
     if (k === 'e' && !strips.isMapOpen() && !strips.isPackOpen()) {
@@ -490,6 +513,32 @@ function bindKeyboard() {
   document.querySelectorAll('#menu-list .menu-item').forEach(btn => {
     btn.addEventListener('click', () => activateMenu(btn.dataset.action));
   });
+  document.querySelectorAll('#settings-list .menu-item').forEach(btn => {
+    btn.addEventListener('click', () => activateSetting(btn.dataset.setting));
+  });
+}
+
+function activateSetting(key) {
+  if (key === 'lines') {
+    const mode = cyclePrintMode(rules);
+    painter.lines = mode.lines;
+  } else if (key === 'motion') {
+    rules.reducedMotion = !rules.reducedMotion;
+  } else if (key === 'text') {
+    cycleTextSize(rules);
+    strips.applyTextScale(rules);
+  } else if (key === 'sound') {
+    rules.soundOn = rules.soundOn === false;
+    setMuted(!rules.soundOn);
+    if (rules.soundOn) playLowBell();
+  } else if (key === 'back') {
+    strips.setSettingsOpen(false);
+    strips.setMenuOpen(true);
+    persist();
+    return;
+  }
+  strips.setSettingsOpen(true, rules);
+  persist();
 }
 
 function activateMenu(action) {
@@ -519,6 +568,8 @@ function activateMenu(action) {
     rules.weatherOverride = next;
     rules.currentMood = next;
     switchMood(next);
+  } else if (action === 'settings') {
+    strips.setSettingsOpen(true, rules);
   } else if (action === 'lines') {
     const mode = cyclePrintMode(rules);
     painter.lines = mode.lines;
@@ -618,6 +669,8 @@ let lastCalls = 0, lastTris = 0, maxPauseMs = 0;
 let lastNow = performance.now();
 let acc = 0, noticeTick = 0, townSoundTick = 0, shiftBellTick = 0;
 let lastFlightZone = 'ground';
+let lastBarkTimer = 0;
+let timeScale = 1;
 
 function readPlayerInput() {
   const throttle = (held.has('w') || held.has('arrowup') ? 1 : 0)
@@ -672,10 +725,11 @@ requestAnimationFrame(tick);
   if (frameCount > 12 && gap < 500 && gap > maxPauseMs) maxPauseMs = gap;
 
   const dt = Math.min(0.05, gap / 1000);
-  const paused = strips.isMenuOpen() || strips.isMapOpen() || strips.isPackOpen();
+  const simDt = Math.min(0.25, dt * timeScale);
+  const paused = strips.isMenuOpen() || strips.isSettingsOpen() || strips.isMapOpen() || strips.isPackOpen();
 
   if (!paused) {
-    acc += dt;
+    acc += simDt;
     while (acc >= DT) {
       const prevDist = player.distance;
       const prevJumps = player.jumpsCleared;
@@ -761,13 +815,13 @@ requestAnimationFrame(tick);
           } else if (zone === 'clouds') {
             rules.currentMood = 'day';
             switchMood('day');
-            playLowBell();
+            playCityBell(0.9);
           } else if (zone === 'ground' && rules.currentMood === 'storm' && !rules.weatherOverride) {
             rules.currentMood = 'day';
             switchMood('day');
           }
         }
-      } else if (player.mode === 'terrace') {
+      } else if (player.mode === 'terrace' || world.inSantaHall) {
         lastFlightZone = 'clouds';
         if (rules.currentMood !== 'day') { rules.currentMood = 'day'; world.applyMood('day'); }
       } else {
@@ -775,17 +829,26 @@ requestAnimationFrame(tick);
         const changedMood = advanceClock(rules, DT);
         if (changedMood) {
           switchMood(changedMood);
-          if (changedMood === 'night' && rules.gateUnlocked && !rules.reindeerArrived) {
-            rules.reindeerArrived = true;
-            persist();
+          // Surprise #4: At dusk, the distant Sky City shift-change bell echoes faintly down in the valley!
+          if (changedMood === 'night') {
+            playCityBell(0.32);
+            if (rules.gateUnlocked && !rules.reindeerArrived) {
+              rules.reindeerArrived = true;
+              persist();
+            }
           }
         }
       }
       acc -= DT;
     }
 
+    if (player.barkTimer > lastBarkTimer + 0.05 && player.mode === 'sleigh') {
+      playBark(0.96 + (frameCount % 3) * 0.06);
+    }
+    lastBarkTimer = player.barkTimer;
+
     flushLevelUps();
-    if (frameCount % 12 === 0) revealMap(rules, player.x, player.z, 175);
+    if (frameCount % 12 === 0) revealMap(rules, player.x, player.z, 205);
     if (player.finished && (rules.bestRunTime === null || player.finishTime < rules.bestRunTime)) {
       rules.bestRunTime = player.finishTime;
       persist();
@@ -795,7 +858,7 @@ requestAnimationFrame(tick);
   // Subtle workshop hammering in settlement & shift-change city bell above the clouds
   if (!paused && (player.mode === 'terrace' || (player.mode === 'flying' && player.y >= CLOUD_DECK.topY))) {
     shiftBellTick += dt;
-    if (shiftBellTick > 36) { shiftBellTick = 0; playLowBell(); }
+    if (shiftBellTick > 36) { shiftBellTick = 0; playCityBell(0.85); }
   } else if (!paused && Math.hypot(player.x - TOWN_CENTER.x, player.z - TOWN_CENTER.z) < 42) {
     townSoundTick += dt;
     if (townSoundTick > 2.4) {
@@ -803,6 +866,31 @@ requestAnimationFrame(tick);
       if (world.town.hasWorkshop()) playHammer();
     }
   }
+
+  // Update full procedural Web Audio soundscape (runners, wind, husky panting, low choir -> machinery)
+  const dCamp = Math.hypot(player.x - PLACES.camp.x, player.z - PLACES.camp.z);
+  const dCity = Math.hypot(player.x - CLOUD_DECK.cityX, player.z - CLOUD_DECK.cityZ);
+  const nearCamp = (player.mode === 'flying' || player.mode === 'terrace' || world.inside) ? 0 : clamp(1 - dCamp / 130, 0, 1);
+  const nearSkyCity = (player.mode === 'terrace' || (player.mode === 'flying' && player.y >= CLOUD_DECK.topY - 25))
+    ? clamp(1 - dCity / 220, 0.25, 1) : 0;
+  const behindStatue = (player.mode === 'flying' || player.mode === 'terrace') && player.z > CLOUD_DECK.cityZ + 6 && dCity < 110 ? 0.85 : 0;
+  const nearClosedDoor = world.inSantaHall ? clamp(1 - Math.abs(world.santaHall.tour.x - HALL_LANDMARKS.sideDoorX) / 4.0, 0, 1) : 0;
+  const machineryReveal = Math.max(nearCamp, behindStatue, nearClosedDoor * 0.9);
+  updateSoundscape({
+    speed: paused ? 0 : player.speed,
+    lateralSpeed: player.lateralSpeed,
+    grounded: player.grounded,
+    mode: player.mode,
+    mood: rules.currentMood,
+    altitude: player.y,
+    aboveClouds: player.y >= CLOUD_DECK.topY || player.mode === 'terrace',
+    inside: world.inside,
+    inSantaHall: world.inSantaHall,
+    nearCamp,
+    nearSkyCity,
+    machineryReveal,
+    dt,
+  });
 
   const nearNeighbour = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearest(player, 7.5);
   const nearWorker = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearestWorker(player, 7.5);
@@ -843,7 +931,7 @@ requestAnimationFrame(tick);
   renderer.shadowMap.needsUpdate = !isPhone() || (frameCount % 2 === 0);
 
   renderer.info.reset();
-  painter.draw(world, world.style, [0, 0, W, H], player.t);
+  painter.draw(world, world.style, [0, 0, W, H], rules.reducedMotion ? 0 : player.t);
   lastCalls = renderer.info.render.calls;
   lastTris = renderer.info.render.triangles;
 
@@ -869,7 +957,7 @@ window.pf = {
     const levels = {};
     for (const k of Object.keys(rules.xp)) levels[k] = tradeLevel(rules, k);
     return {
-      milestone: 7,
+      milestone: 8,
       mode: player.mode,
       mood: rules.currentMood,
       dayNumber: rules.dayNumber,
@@ -896,6 +984,7 @@ window.pf = {
       auto: auto.active,
       mapOpen: strips.isMapOpen(),
       packOpen: strips.isPackOpen(),
+      settingsOpen: strips.isSettingsOpen(),
       buildOpen: world.town.cursor.active,
       buildValid: world.town.cursor.valid,
       insideBunker: world.activeBunker?.id || null,
@@ -913,8 +1002,22 @@ window.pf = {
       camYaw: +camState.userYaw.toFixed(3),
       camPitch: +camState.userPitch.toFixed(3),
       camZoom: +camState.userZoom.toFixed(3),
+      camRoll: +camState.curRoll.toFixed(4),
       lines: painter.lines,
+      reducedMotion: rules.reducedMotion,
+      textSize: currentTextSize(rules).id,
+      soundOn: rules.soundOn !== false,
+      timeScale,
     };
+  },
+  setTimeScale(s) {
+    timeScale = clamp(Number(s) || 1, 1, 8);
+    return timeScale;
+  },
+  setReducedMotion(on) {
+    rules.reducedMotion = !!on;
+    persist();
+    return rules.reducedMotion;
   },
   enterBunker(id) {
     const r = RESIDENTS.find(x => x.id === id) || RESIDENTS[0];
@@ -927,6 +1030,7 @@ window.pf = {
     auto.active = false;
     world.enterSantaHall(true);
     rules.santaVisited = true;
+    rules.currentMood = 'day';
     camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
     if (!quiet) presentSantaBeat(0);
     else strips.hideSpeech();

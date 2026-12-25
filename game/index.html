@@ -32,6 +32,7 @@
   --paper: #f1e7d0;
   --ink: #131112;
   --deep: #334a54;
+  --text-scale: 1;
 }
 
 * { box-sizing: border-box; }
@@ -44,7 +45,7 @@ html, body {
   background: var(--paper);
   color: var(--ink);
   font-family: "Instrument Sans", system-ui, sans-serif;
-  font-size: 17px;
+  font-size: calc(17px * var(--text-scale));
   line-height: 1.35;
   -webkit-user-select: none;
   user-select: none;
@@ -73,14 +74,15 @@ html, body {
   background: var(--paper);
   color: var(--ink);
   border: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
   padding: 7px 14px;
   pointer-events: none;
   transition: opacity 0.55s ease;
   clip-path: polygon(
-    0% 4%, 4% 0%, 14% 2%, 27% 0%, 42% 3%, 58% 0%, 73% 2%, 88% 0%, 97% 3%, 100% 1%,
-    99% 22%, 100% 54%, 99% 84%, 100% 97%,
-    92% 100%, 78% 97%, 62% 100%, 46% 98%, 29% 100%, 14% 97%, 2% 100%, 0% 96%,
-    1% 70%, 0% 36%
+    0% 1.5%, 6% 0%, 20% 1.2%, 38% 0%, 56% 1.2%, 76% 0%, 92% 1.2%, 100% 0.5%,
+    99.4% 26%, 100% 56%, 99.4% 84%, 100% 98.5%,
+    90% 100%, 72% 98.8%, 52% 100%, 30% 98.8%, 10% 100%, 0% 98.5%,
+    0.6% 68%, 0% 34%
   );
 }
 .strip.faded { opacity: 0; }
@@ -89,7 +91,7 @@ html, body {
   top: 14px;
   left: 16px;
   font-family: "IM Fell English", Georgia, serif;
-  font-size: 20px;
+  font-size: calc(20px * var(--text-scale));
   max-width: calc(100vw - 140px);
 }
 
@@ -121,10 +123,12 @@ html, body {
   bottom: 22px;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 16px;
+  font-size: calc(16px * var(--text-scale));
   font-weight: 600;
   letter-spacing: 0.03em;
-  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  white-space: normal;
+  text-align: center;
 }
 
 #strip-speech {
@@ -136,9 +140,9 @@ html, body {
   pointer-events: auto;
   z-index: 15;
 }
-#speech-name { font-family: "IM Fell English", Georgia, serif; font-size: 21px; margin: 0 0 3px 0; }
-#speech-text { margin: 0; font-size: 17px; color: var(--ink); }
-#speech-hint { margin-top: 6px; font-size: 14px; color: var(--deep); }
+#speech-name { font-family: "IM Fell English", Georgia, serif; font-size: calc(21px * var(--text-scale)); margin: 0 0 3px 0; }
+#speech-text { margin: 0; font-size: calc(17px * var(--text-scale)); color: var(--ink); }
+#speech-hint { margin-top: 6px; font-size: calc(14px * var(--text-scale)); color: var(--deep); }
 
 /* Gathering timing strip */
 #strip-gather {
@@ -176,18 +180,20 @@ html, body {
 }
 #gather-hint { font-size: 14px; color: var(--deep); }
 
-#strip-menu {
+#strip-menu, #strip-settings {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  width: min(350px, calc(100vw - 32px));
+  width: min(390px, calc(100vw - 28px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   padding: 18px 20px;
   pointer-events: auto;
   z-index: 25;
 }
-#strip-menu h2, #strip-map h2, #strip-pack h2 {
+#strip-menu h2, #strip-settings h2, #strip-map h2, #strip-pack h2 {
   font-family: "IM Fell English", Georgia, serif;
-  font-size: 26px;
+  font-size: calc(25px * var(--text-scale));
   font-weight: 400;
   margin: 0 0 10px 0;
   border-bottom: 2px solid var(--ink);
@@ -196,7 +202,7 @@ html, body {
   justify-content: space-between;
   align-items: baseline;
 }
-#menu-list { display: grid; gap: 4px; }
+#menu-list, #settings-list { display: grid; gap: 4px; }
 .menu-item, .pack-row {
   appearance: none;
   background: transparent;
@@ -204,7 +210,7 @@ html, body {
   border-left: 5px solid transparent;
   padding: 8px 10px;
   text-align: left;
-  font: 500 17px/1.25 "Instrument Sans", system-ui, sans-serif;
+  font: 500 calc(16px * var(--text-scale))/1.25 "Instrument Sans", system-ui, sans-serif;
   color: var(--ink);
   cursor: pointer;
   min-height: 44px;
@@ -290,7 +296,7 @@ html, body {
 }
 
 @media (max-width: 520px) {
-  #strip-errand { top: 10px; left: 10px; font-size: 18px; padding: 6px 11px; }
+  #strip-errand { top: 10px; left: 10px; font-size: clamp(16px, calc(18px * var(--text-scale)), 22px); max-width: calc(100vw - 134px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 11px; }
   #strip-time { top: 10px; right: 10px; padding: 4px 10px 4px 6px; }
 }
 </style>
@@ -358,9 +364,21 @@ html, body {
     <button class="menu-item" data-action="restart">Run from the Low Pass (R)</button>
     <button class="menu-item" data-action="auto">Watch me play (P)</button>
     <button class="menu-item" data-action="mood">Weather: day</button>
-    <button class="menu-item" data-action="lines">Print lines: Full print</button>
+    <button class="menu-item" data-action="settings">Settings</button>
   </div>
-  <div class="menu-keys">W A S D move · B build · F sleigh/skis · C dogs · Q pack · M map · I J K L camera · E act</div>
+  <div class="menu-keys">W S select · E choose · Esc close</div>
+</div>
+
+<div id="strip-settings" class="strip" hidden role="dialog" aria-label="Settings">
+  <h2>Settings</h2>
+  <div id="settings-list">
+    <button class="menu-item selected" data-setting="lines"><span>Print lines</span><strong id="set-lines">Full print</strong></button>
+    <button class="menu-item" data-setting="motion"><span>Reduced motion</span><strong id="set-motion">Off</strong></button>
+    <button class="menu-item" data-setting="text"><span>Text size</span><strong id="set-text">Normal</strong></button>
+    <button class="menu-item" data-setting="sound"><span>Sound</span><strong id="set-sound">On</strong></button>
+    <button class="menu-item" data-setting="back"><span>Back</span><strong>Esc</strong></button>
+  </div>
+  <div class="menu-keys">W S select · E change · Esc back</div>
 </div>
 
 <div id="touch-ui">

@@ -18,4 +18,5 @@ export const RED = {
   'santa hall rug and garland baubles': 'his own hall carpet and festive glass baubles',
   'coat on the brass hook': 'his spare red coat hanging by the wall (chair open question)',
   'small red gift pin': 'the small red lacquer coat pin he gives you at the end of the tour',
+  'musher lapel red pin': 'his red coat pin worn quietly on your coat once received',
 };

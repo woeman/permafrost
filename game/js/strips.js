@@ -2,7 +2,7 @@
 // Pack & Trades (Q), ink-on-paper Map (M), level-up line, pause menu, and ink roller wipe.
 
 import { clamp } from '../../art-direction/js/kit.js';
-import { VALLEY, PLACES, ALL_ROUTE_LIST, SMALL_FINDS, h } from './land.js';
+import { VALLEY, PLACES, ALL_ROUTE_LIST, SMALL_FINDS, CLOUD_DECK, h } from './land.js';
 import { ITEMS, TRADES } from '../content/things.js';
 import { STATIONS } from '../content/talk.js';
 import {
@@ -439,6 +439,12 @@ export function createStrips() {
     if (auto.active) {
       elErrand.textContent = 'Watch me play';
       elErrand.classList.toggle('faded', drivingQuiet > 2.2);
+    } else if (player.mode === 'flying') {
+      elErrand.textContent = player.y >= CLOUD_DECK.topY ? 'Above the clouds' : 'Climbing through the storm';
+      elErrand.classList.toggle('faded', fadeOut);
+    } else if (player.mode === 'terrace') {
+      elErrand.textContent = 'The city of bells';
+      elErrand.classList.toggle('faded', fadeOut);
     } else if (opts.insideBunker) {
       elErrand.textContent = opts.insideBunker.name;
       elErrand.classList.remove('faded');
@@ -499,6 +505,32 @@ export function createStrips() {
       if (opts.insideBunker) {
         const atDoor = (opts.interiorPlayer?.z || 0) > 4.2;
         elAction.textContent = atDoor ? 'E  Step outside' : `E  Speak with ${opts.insideBunker.name.split(' ')[0]} · B leave`;
+        elAction.hidden = false;
+        elAction.classList.remove('faded');
+      } else if (player.mode === 'flying') {
+        const dCity = Math.hypot(player.x - CLOUD_DECK.cityX, player.z - CLOUD_DECK.cityZ);
+        if (dCity < 55 && player.y > CLOUD_DECK.topY - 25) {
+          elAction.textContent = 'E  Land on terrace';
+          elAction.hidden = false;
+          elAction.classList.remove('faded');
+        } else if (player.y < CLOUD_DECK.bottomY + 15) {
+          elAction.textContent = 'E  Land in the valley';
+          elAction.hidden = false;
+          elAction.classList.remove('faded');
+        } else {
+          elAction.hidden = true;
+        }
+      } else if (player.mode === 'terrace') {
+        const dSled = Math.hypot(player.x - (CLOUD_DECK.cityX + 9.5), player.z - (CLOUD_DECK.cityZ - 17.2));
+        if (dSled < 7.5) {
+          elAction.textContent = 'E  Take off in red sleigh';
+          elAction.hidden = false;
+          elAction.classList.remove('faded');
+        } else {
+          elAction.hidden = true;
+        }
+      } else if (opts.nearReindeer && player.speed < 8.0) {
+        elAction.textContent = 'E  Board reindeer sleigh';
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (nearBunker && player.speed < 8.0) {

@@ -8,7 +8,7 @@ import {
 import { get } from '../../art-direction/js/models.js';
 import { STYLES, MOODS, sky, specks } from '../../art-direction/js/styles.js';
 import {
-  h, normalAt, pathDist, isOnLake, VALLEY, PLACES, BUNKERS, SMALL_FINDS,
+  h, normalAt, pathDist, isOnLake, VALLEY, PLACES, BUNKERS, SMALL_FINDS, CLOUD_DECK,
   CHUNK_SIZE, buildRunTrees, buildAllLamps, buildRunRocks, buildCampSheds, generateChunk,
 } from './land.js';
 import { PROPOSALS } from './open.js';
@@ -97,6 +97,9 @@ function makeDogPack(scene, style, lod, count = 6) {
       for (const g of [bodies, upLegs, loLegs]) {
         for (const c of g.children) c.instanceMatrix.needsUpdate = true;
       }
+    },
+    setVisible(v) {
+      bodies.visible = upLegs.visible = loLegs.visible = v;
     },
   };
 }
@@ -529,6 +532,276 @@ function makeRopeRig(scene, style, count) {
       mesh.setMatrixAt(idx, m);
     },
     commit() { mesh.instanceMatrix.needsUpdate = true; },
+    setVisible(v) { mesh.visible = v; },
+  };
+}
+
+// Instanced 6-reindeer pack + red swan-backed sleigh + red harness traces (only ~8 draw calls total!).
+function makeReindeerTeam(scene, style, lod) {
+  const team = new THREE.Group();
+  scene.add(team);
+
+  const sled = new THREE.Group();
+  team.add(sled);
+  sled.add(get('sleigh', lod).build(style));
+  const rider = get('musher', lod).build(style);
+  rider.position.set(0, 0.55, -0.25);
+  sled.add(rider);
+  const updateScarf = makeScarf(style, sled, [0, 1.95, -0.35], 1.6);
+
+  // Red harness traces (recorded in red.js; merged into one Kit = 1 draw call)
+  const hk = new Kit();
+  hk.add('red', tube([[0, 0.8, 1.7], [0, 0.85, 4.0], [0, 1.0, 9.0]], 0.025, 10, 5));
+  for (let r = 0; r < 3; r++) {
+    for (const s of [1, -1]) {
+      hk.add('red', tube([
+        [0, 0.9, 3.0 + r * 2.3],
+        [s * 0.35, 1.1, 3.6 + r * 2.3],
+        [s * 0.5, 1.3, 4.3 + r * 2.3],
+      ], 0.018, 8, 5));
+    }
+  }
+  team.add(hk.build(style, { shadow: false }));
+
+  // Instanced 6 articulated reindeer matching runner() in art-direction/js/scenes.js
+  const deerSlots = [];
+  for (let r = 0; r < 3; r++) {
+    for (const s of [1, -1]) deerSlots.push({ ox: s * 0.62, oz: 4.0 + r * 2.3, ph: hash(r + 3, s) * 0.35 });
+  }
+  const bodies = get('deer', lod).build(style, { count: 6, shadow: false });
+  const upLegs = get('deerUp', lod).build(style, { count: 24, shadow: false });
+  const loLegs = get('deerLo', lod).build(style, { count: 24, shadow: false });
+  team.add(bodies, upLegs, loLegs);
+
+  const legOffsets = [];
+  for (const f of [1, -1]) {
+    for (const s of [1, -1]) legOffsets.push({ f, s, x: s * 0.13, y: 0.98, z: f * 0.36 });
+  }
+  const mDeer = new THREE.Matrix4(), mRig = new THREE.Matrix4(), mBody = new THREE.Matrix4();
+  const mUp = new THREE.Matrix4(), mLo = new THREE.Matrix4();
+  const qTmp = new THREE.Quaternion(), eTmp = new THREE.Euler(0, 0, 0, 'YXZ');
+  const pTmp = V(), sOne = V(1, 1, 1);
+
+  function setGroupMatrix(group, idx, mat) {
+    for (const c of group.children) c.setMatrixAt(idx, mat);
+  }
+
+  return {
+    team,
+    setRiderVisible(v) { rider.visible = v; },
+    update(t, speed, bank, airborne) {
+      if (airborne) {
+        sled.position.y = Math.sin(t * 1.4 - 0.8) * 0.16;
+        sled.rotation.set(-0.04 + Math.cos(t * 1.4) * 0.03, 0, bank * 0.35, 'YXZ');
+      } else {
+        sled.position.y = 0;
+        sled.rotation.set(0, 0, 0, 'YXZ');
+      }
+      if (rider.visible) updateScarf(t, airborne ? speed : 3, bank * 1.5);
+
+      const rate = airborne ? mix(1.3, 1.95, clamp((speed - 18) / 37, 0, 1)) : 0.45;
+      const amp = airborne ? 0.84 : 0.05;
+      for (let i = 0; i < deerSlots.length; i++) {
+        const d = deerSlots[i];
+        const phase = (t + d.ph) * rate * TAU;
+        const dy = airborne ? (0.35 + Math.sin(t * 1.4 + d.oz * 0.14) * 0.28 + d.ox * Math.sin(bank * 0.5)) : 0;
+        const dpitch = airborne ? -0.07 : 0;
+        const bobY = 0.09 * Math.sin(phase + 0.6) * amp;
+        const pitchBob = 0.09 * Math.sin(phase - 0.5) * amp;
+
+        eTmp.set(dpitch, 0, airborne ? bank * 0.3 : 0, 'YXZ');
+        qTmp.setFromEuler(eTmp);
+        mDeer.compose(pTmp.set(d.ox, dy, d.oz), qTmp, sOne);
+
+        eTmp.set(pitchBob, 0, 0, 'YXZ');
+        qTmp.setFromEuler(eTmp);
+        mRig.compose(pTmp.set(0, bobY, 0), qTmp, sOne);
+        mBody.multiplyMatrices(mDeer, mRig);
+        setGroupMatrix(bodies, i, mBody);
+
+        for (let li = 0; li < 4; li++) {
+          const l = legOffsets[li];
+          const a = phase + (l.f > 0 ? 0 : 2.5) + (l.s > 0 ? 0 : 0.55);
+          const upRot = -Math.sin(a) * 0.85 * amp - (l.f > 0 ? 0.1 : -0.1) * amp;
+          const loRot = Math.max(0, Math.cos(a)) * 1.25 * amp;
+
+          eTmp.set(upRot, 0, 0, 'YXZ');
+          qTmp.setFromEuler(eTmp);
+          mUp.compose(pTmp.set(l.x, l.y, l.z), qTmp, sOne);
+          mUp.premultiply(mBody);
+          setGroupMatrix(upLegs, i * 4 + li, mUp);
+
+          eTmp.set(loRot, 0, 0, 'YXZ');
+          qTmp.setFromEuler(eTmp);
+          mLo.compose(pTmp.set(0, -0.42, 0), qTmp, sOne);
+          mLo.premultiply(mUp);
+          setGroupMatrix(loLegs, i * 4 + li, mLo);
+        }
+      }
+      for (const g of [bodies, upLegs, loLegs]) {
+        for (const c of g.children) c.instanceMatrix.needsUpdate = true;
+      }
+    },
+  };
+}
+
+// Above the clouds (Milestone 6): Sky City of bells & terraces held down by chains,
+// Colossus with present in front & keys behind his back, and Cloud Sea with gaps over Settlement & Camp.
+function makeSkyLayer(scene, style, isPhone) {
+  const group = new THREE.Group();
+  scene.add(group);
+
+  const lo = isPhone;
+  const n = lo ? 14 : 34;
+  const city = new THREE.Group();
+  const k = new Kit();
+  const T = get('tower', 'lo');
+
+  // Three stepped marble-and-gold drums (adapted directly from clouds() in art-direction/js/scenes.js)
+  const drum = (pts, y, R, g) => {
+    k.add('marble', turned(pts, n));
+    k.add('gold', ring(R, g, n * 2), { p: [0, y, 0], r: [Math.PI / 2, 0, 0] });
+  };
+  drum([[26, -9], [27, -3], [25, 0], [0, 0]], 0.1, 26.2, 0.35);
+  drum([[16, 0], [16, 4], [15, 4.6], [0, 4.6]], 4.6, 15.6, 0.3);
+  drum([[7, 4], [6.6, 9], [6, 9.6], [0, 9.6]], 9.6, 6.4, 0.25);
+
+  // Colossus at scale 3.7: present held high in front (+Z local -> south world), keys behind his back (-Z local -> north world)
+  k.use(get('colossus', lo ? 'lo' : 'hi'), { p: [0, 9.4, 0], s: 3.7 });
+
+  // Bell-roofed towers circling the terraces (skipping front avenue so Colossus & Hall Door stay clear)
+  for (let i = 0; i < 9; i++) {
+    const a = i * TAU / 9 + 0.35;
+    if (Math.abs(a) < 0.45 || Math.abs(a - TAU) < 0.45) continue;
+    const R = i % 2 ? 21 : 12, y = i % 2 ? 0 : 4.6, s = i % 2 ? 1.3 : 1.45;
+    k.use(T, { p: [Math.sin(a) * R, y + 3 * s, Math.cos(a) * R], s });
+  }
+
+  // Arched windows & lower colonnade arches
+  for (let i = 0; i < 12; i++) {
+    const a = i * TAU / 12;
+    if (i > 0) {
+      k.add('window', ex(arch(1.5, 2.9), 0.2, { n: 6 }), { p: [Math.sin(a) * 16.05, 0.4, Math.cos(a) * 16.05], r: [0, a, 0] });
+    }
+    k.add('marble', ex(s => {
+      arch(4.6, 6)(s);
+      const q = new THREE.Path();
+      q.moveTo(-1.6, 0); q.lineTo(-1.6, 3); q.absarc(0, 3, 1.6, Math.PI, 0, true); q.lineTo(1.6, 0);
+      s.holes.push(q);
+    }, 0.8, { n: 8 }), { p: [Math.sin(a + 0.26) * 25.6, -8, Math.cos(a + 0.26) * 25.6], r: [0, a + 0.26, 0] });
+  }
+
+  // Santa's Grand Hall Doorway on the front face of the middle drum (local +Z -> rotated to face landing terrace!)
+  k.add('gold', ring(2.25, 0.2, 18, Math.PI), { p: [0, 2.2, 16.12] });
+  k.add('wood', ex(arch(3.9, 4.1), 0.28, { n: 10 }), { p: [0, 0, 15.96] });
+  k.add('red', ex(arch(0.9, 1.8), 0.1, { n: 6 }), { p: [0, 3.3, 16.26] }); // recorded in red.js
+  for (const sgn of [1, -1]) k.use(get('lantern', 'lo'), { p: [sgn * 2.55, 2.6, 16.35], s: 1.4 });
+
+  // Six colossal iron anchor chains plunging deep down through the clouds
+  const chainLinks = lo ? 16 : 22;
+  for (const a of [-0.9, -0.3, 0.35, 0.95, 2.4, 3.9]) {
+    for (let i = 0; i < chainLinks; i++) {
+      k.add('iron', ring(1.15, 0.34, 8, TAU, 5), {
+        p: [Math.sin(a) * (26 + i * 1.6), -4 - i * 2.1, Math.cos(a) * (26 + i * 1.6)],
+        r: [i % 2 ? 0.7 : 0, a + (i % 2 ? Math.PI / 2 : 0), 0.7],
+        s: [1, 1.5, 1],
+      });
+    }
+  }
+
+  city.add(k.build(style, { shadow: false }));
+  city.position.set(CLOUD_DECK.cityX, CLOUD_DECK.cityY, CLOUD_DECK.cityZ);
+  // Rotate PI so Colossus's front (+Z local) & Hall Doorway face -Z (south toward arriving sleigh & settlement),
+  // while the giant keys behind his back (-Z local) face +Z (north, unseen unless you fly round behind!)
+  city.rotation.y = Math.PI;
+  group.add(city);
+
+  // Cloud sea with two deliberate holes:
+  // 1) Over Your Settlement (-160, 480) so looking down reveals your actual built town tiny below!
+  // 2) Over The Camp (-215, 575) with smoke columns rising from the camp chimneys into the clouds!
+  const perPuff = lo ? 18 : 28;
+  const N = perPuff * 3;
+  const puffs = ['puffA', 'puffB', 'puffC'].map(p => {
+    const g = get(p, 'lo').build(style, { count: perPuff, shadow: false });
+    g.children.forEach(m => { m.castShadow = false; m.receiveShadow = false; });
+    group.add(g);
+    return g;
+  });
+
+  const settleHole = [PLACES.settlement.x, PLACES.settlement.z, 76];
+  const campHole = [PLACES.camp.x, PLACES.camp.z, 54];
+  const cloudSpecs = [];
+  for (let i = 0; i < N; i++) {
+    let x, y, z, s, sy;
+    if (i < 6) {
+      // High solitary sculpted puffs like the iconic floating puff in clouds-woodcut.jpg
+      const presets = [
+        [-75, 336, 535, 9.5], [105, 344, 590, 10.5], [-140, 348, 690, 12],
+        [150, 334, 460, 11], [-220, 340, 410, 11.5], [90, 352, 740, 10],
+      ];
+      [x, y, z, s] = presets[i];
+      sy = 0.82;
+    } else {
+      // Wide sea of cloud banks covering the valley floor below the city (y = 266..286)
+      const u = (i - 6) / (N - 6);
+      const ang = i * 2.39996; // golden angle for uniform organic coverage
+      const rad = 32 + Math.sqrt(u) * 410;
+      x = Math.cos(ang) * rad - 40;
+      z = 550 + Math.sin(ang) * rad * 0.92;
+      y = 266 + hash(i, 3) * 18;
+      s = 13.5 + hash(i, 4) * 14.0;
+      sy = 0.44 + hash(i, 5) * 0.16;
+
+      // Push clouds cleanly outward around BOTH holes so looking down gives an unobstructed framed view!
+      for (const [hx, hz, hr] of [settleHole, campHole]) {
+        const dx = x - hx, dz = z - hz;
+        const d = Math.hypot(dx, dz);
+        if (d < hr) {
+          const push = (hr + 8 + hash(i, 7) * 16) / Math.max(d, 1);
+          x = hx + dx * push;
+          z = hz + dz * push;
+        }
+      }
+      // Keep the underside right next to the city terraces dramatic & below deck
+      const dc = Math.hypot(x - CLOUD_DECK.cityX, z - CLOUD_DECK.cityZ);
+      if (dc < 52) y = Math.min(y, 274);
+    }
+    cloudSpecs.push({ x, y, z, s, sy, ry: hash(i, 6) * TAU, drift: (hash(i, 8) - 0.5) * 0.8 });
+    place(puffs[i % 3], Math.floor(i / 3), [x, y, z], cloudSpecs[i].ry, [s, s * sy, s]);
+  }
+
+  // Tall smoke columns rising from the Camp chimneys all the way up through the cloud hole (y = 65..285)
+  const campPlumes = specks(lo ? 42 : 78, style.colour('cloudS').clone().multiplyScalar(0.88));
+  group.add(campPlumes);
+
+  group.visible = false;
+
+  return {
+    group,
+    city,
+    update(t, active) {
+      group.visible = active;
+      if (!active) return;
+      city.position.y = CLOUD_DECK.cityY + Math.sin(t * 0.35) * 0.25;
+      // Gentle cloud breath
+      for (let i = 0; i < 6; i++) {
+        const c = cloudSpecs[i];
+        place(puffs[i % 3], Math.floor(i / 3), [c.x + Math.sin(t * 0.08 + i) * 6, c.y, c.z], c.ry, [c.s, c.s * c.sy, c.s]);
+      }
+      campPlumes.fill(i => {
+        const a = (t * 0.032 + hash(i, 1)) % 1;
+        const c = i % 3;
+        const cx = PLACES.camp.x + [-16, 6, 22][c];
+        const cz = PLACES.camp.z + [18, 24, 8][c];
+        return [
+          cx + a * 26 + Math.sin(i + t * 0.25) * a * 8,
+          66 + a * 222,
+          cz + (hash(i, 2) - 0.5) * a * 18,
+          3.2 + a * 16,
+          0.42 * (1 - a) * smooth(0, 0.08, a),
+        ];
+      });
+    },
   };
 }
 
@@ -651,15 +924,17 @@ export function createWorld(isPhone) {
   const lod = isPhone ? 'lo' : 'hi';
   const scene = new THREE.Scene();
 
-  // Pre-build all three sky domes (Day, Night, Storm) so mood switches have zero stall!
+  // Pre-build all four sky domes (Day, Clouds, Night, Storm) so mood/altitude switches have zero stall!
   const domes = {
-    day:   sky(DAY, 'tundra'),
-    night: sky(NIGHT, 'tundra'),
-    storm: sky(STORM, 'tundra'),
+    day:    sky(DAY, 'tundra'),
+    clouds: sky(DAY, 'clouds'),
+    night:  sky(NIGHT, 'tundra'),
+    storm:  sky(STORM, 'tundra'),
   };
+  domes.clouds.visible = false;
   domes.night.visible = false;
   domes.storm.visible = false;
-  scene.add(domes.day, domes.night, domes.storm);
+  scene.add(domes.day, domes.clouds, domes.night, domes.storm);
   scene.fog = new THREE.Fog(domes.day.userData.hor, 480, 1750);
 
   const hemi = new THREE.HemisphereLight(DAY.light.sky, DAY.light.ground, DAY.light.hemi);
@@ -693,9 +968,12 @@ export function createWorld(isPhone) {
   const updateGround = makeGround(scene, DAY, isPhone);
   const wall = makeWall(scene, DAY, isPhone);
   const landmarks = makeLandmarks(scene, DAY, isPhone);
-  makeSmallFinds(scene, DAY);
+  const smallFindsMesh = makeSmallFinds(scene, DAY);
   const people = createPeople(scene, DAY, isPhone);
   const town = createTownVisuals(scene, DAY, isPhone);
+  const skyLayer = makeSkyLayer(scene, DAY, isPhone);
+  const reindeerTeam = makeReindeerTeam(scene, DAY, lod);
+  reindeerTeam.team.visible = false;
 
   // Sleigh + riding musher + unasked crimson ribbon (appears once on the gate list!) + 6 huskies + ropes
   const sledGroup = new THREE.Group();
@@ -862,21 +1140,29 @@ export function createWorld(isPhone) {
 
   // Active mood state (strictly Day, Night, or Storm — never a mixture!)
   let currentMood = 'day';
+  let useCloudDome = false;
   function applyMood(mood) {
     const key = MOOD_STYLES[mood] ? mood : 'day';
     currentMood = key;
     const st = MOOD_STYLES[key];
     world.style = st;
     world.mood = key;
-    domes.day.visible = key === 'day';
-    domes.night.visible = key === 'night';
-    domes.storm.visible = key === 'storm';
-    world.sunDir = domes[key].userData.dir;
+    const skyKey = (key === 'day' && useCloudDome) ? 'clouds' : key;
+    domes.day.visible = skyKey === 'day';
+    domes.clouds.visible = skyKey === 'clouds';
+    domes.night.visible = skyKey === 'night';
+    domes.storm.visible = skyKey === 'storm';
+    world.sunDir = domes[skyKey].userData.dir;
     sun.intensity = st.light.sunI;
     hemi.intensity = st.light.hemi;
-    scene.fog.color.copy(domes[key].userData.hor);
-    if (key === 'day') { scene.fog.near = 480; scene.fog.far = 1750; }
+    scene.fog.color.copy(domes[skyKey].userData.hor);
+    if (key === 'day') { scene.fog.near = useCloudDome ? 620 : 480; scene.fog.far = useCloudDome ? 1900 : 1750; }
     else { scene.fog.near = st.light.fog[0]; scene.fog.far = st.light.fog[1]; }
+  }
+  function setCloudDome(on) {
+    if (useCloudDome === on) return;
+    useCloudDome = on;
+    applyMood(currentMood);
   }
 
   const sunTarget = V();
@@ -899,6 +1185,7 @@ export function createWorld(isPhone) {
     people,
     town,
     applyMood,
+    setCloudDome,
     enterBunker(resident) {
       activeBunker = resident;
       bunkerInterior.setResident(resident);
@@ -926,6 +1213,14 @@ export function createWorld(isPhone) {
       lastPoolX = x; lastPoolZ = z;
       poolDirty = false;
     },
+    precompile(renderer) {
+      const sv = skyLayer.group.visible, rv = reindeerTeam.team.visible;
+      skyLayer.group.visible = true;
+      reindeerTeam.team.visible = true;
+      renderer.compile(scene, camera);
+      skyLayer.group.visible = sv;
+      reindeerTeam.team.visible = rv;
+    },
     sync(player, t, reducedMotion = false, rules = null, dt = 1 / 60) {
       updateGround(player.x, player.z);
       queueChunksAround(player.x, player.z);
@@ -937,8 +1232,22 @@ export function createWorld(isPhone) {
         poolDirty = false;
       }
 
-      const activeDome = domes[currentMood];
-      activeDome.position.set(player.x, 0, player.z);
+      const isFlying = player.mode === 'flying';
+      const isTerrace = player.mode === 'terrace';
+      const highAlt = player.y > 165 || isTerrace;
+      const aboveClouds = player.y >= CLOUD_DECK.topY - 4 || isTerrace;
+      setCloudDome(aboveClouds && currentMood === 'day');
+
+      // Keep ground, wall, settlement, and camp visible through cloud holes; hide tiny roadside clutter high up
+      pineMesh.visible = !highAlt;
+      lampMesh.visible = !highAlt;
+      rockMesh.visible = !highAlt;
+      if (smallFindsMesh) smallFindsMesh.visible = !highAlt;
+      skyLayer.update(t, player.y > 70 || isFlying || isTerrace);
+
+      const skyKey = (currentMood === 'day' && useCloudDome) ? 'clouds' : currentMood;
+      const activeDome = domes[skyKey];
+      activeDome.position.set(player.x, (isFlying || isTerrace) ? player.y * 0.82 : 0, player.z);
       activeDome.material.uniforms.time.value = t;
       wall.userData.sweep(t);
       wall.userData.setGateOpen(!!rules?.gateUnlocked && player.z > 820, dt);
@@ -1000,15 +1309,44 @@ export function createWorld(isPhone) {
         }
       }
 
-      // Position sleigh (either under the player or parked/homing in the world)
+      // Position husky sleigh & dogs (hidden while flying or on Sky City terrace to keep draw calls low)
       const anchor = player.mode === 'sleigh' ? player : player.sleigh;
-      sledGroup.position.set(anchor.x, anchor.y + 0.02, anchor.z);
-      sledGroup.rotation.set(anchor.pitch, anchor.yaw, anchor.roll, 'YXZ');
+      const showHuskyTeam = !isFlying && !isTerrace;
+      sledGroup.visible = showHuskyTeam;
+      ropes.setVisible(showHuskyTeam);
+      if (showHuskyTeam) {
+        sledGroup.position.set(anchor.x, anchor.y + 0.02, anchor.z);
+        sledGroup.rotation.set(anchor.pitch, anchor.yaw, anchor.roll, 'YXZ');
+      }
 
       const onSleigh = player.mode === 'sleigh';
       riderMusher.visible = onSleigh;
       skierGroup.visible = player.mode === 'skis';
-      footGroup.visible = player.mode === 'foot';
+      footGroup.visible = player.mode === 'foot' || isTerrace;
+
+      // Reindeer sleigh: visible when flying, parked on Sky City terrace, or waiting in the snow once arrived!
+      const deerReady = !!(rules?.reindeerArrived || rules?.gateUnlocked);
+      const showDeer = isFlying || isTerrace || deerReady;
+      reindeerTeam.team.visible = showDeer;
+      if (showDeer) {
+        if (isFlying) {
+          reindeerTeam.team.position.set(player.x, player.y, player.z);
+          reindeerTeam.team.rotation.set(player.pitch, player.yaw, player.roll * 0.55, 'YXZ');
+          reindeerTeam.setRiderVisible(true);
+          reindeerTeam.update(t, player.speed, player.roll, true);
+        } else if (isTerrace) {
+          reindeerTeam.team.position.set(CLOUD_DECK.cityX + 9.5, CLOUD_DECK.cityY + 0.12, CLOUD_DECK.cityZ - 17.2);
+          reindeerTeam.team.rotation.set(0, -1.05, 0, 'YXZ');
+          reindeerTeam.setRiderVisible(false);
+          reindeerTeam.update(t, 0, 0, false);
+        } else {
+          const rs = CLOUD_DECK.reindeerSpot;
+          reindeerTeam.team.position.set(rs.x, h(rs.x, rs.z) + 0.05, rs.z);
+          reindeerTeam.team.rotation.set(0, 0.45, 0, 'YXZ');
+          reindeerTeam.setRiderVisible(false);
+          reindeerTeam.update(t, 0, 0, false);
+        }
+      }
 
       if (onSleigh) {
         riderMusher.rotation.z = -player.steerVisual * 0.16;
@@ -1020,7 +1358,7 @@ export function createWorld(isPhone) {
         skierGroup.position.set(player.x, player.y + 0.02, player.z);
         skierGroup.rotation.set(player.pitch + tuckPitch, player.yaw, player.roll + hbRoll, 'YXZ');
         updateSkierScarf(t, player.speed, player.steerVisual);
-      } else {
+      } else if (player.mode === 'foot' || isTerrace) {
         const bob = player.grounded ? Math.abs(Math.sin(player.walkCycle)) * 0.07 * clamp(player.speed / 3, 0, 1) : 0;
         footGroup.position.set(player.x, player.y + bob, player.z);
         footGroup.rotation.set(0, player.yaw, Math.sin(player.walkCycle) * 0.05 * clamp(player.speed / 3, 0, 1), 'YXZ');
@@ -1028,25 +1366,28 @@ export function createWorld(isPhone) {
       }
 
       // Update instanced 6-husky pack + dynamic harness ropes anchored to the sleigh
-      dogPack.update(player.dogs, player, t);
-      const afx = Math.sin(anchor.yaw), afz = Math.cos(anchor.yaw);
-      const bowX = anchor.x + afx * 1.72, bowY = anchor.y + 0.52, bowZ = anchor.z + afz * 1.72;
-      const spine = [[bowX, bowY, bowZ]];
-      for (let row = 0; row < 3; row++) {
-        const dA = player.dogs.find(d => d.row === row && d.side === 1);
-        const dB = player.dogs.find(d => d.row === row && d.side === -1);
-        const mx = (dA.x + dB.x) * 0.5, mz = (dA.z + dB.z) * 0.5, my = (dA.y + dB.y) * 0.5 + 0.56;
-        spine.push([mx, my, mz]);
-        ropes.set(row, spine[row][0], spine[row][1], spine[row][2], mx, my, mz);
-        const baseIdx = 3 + row * 2;
-        ropes.set(baseIdx, spine[row][0], spine[row][1], spine[row][2], dA.x, dA.y + 0.66, dA.z);
-        ropes.set(baseIdx + 1, spine[row][0], spine[row][1], spine[row][2], dB.x, dB.y + 0.66, dB.z);
+      dogPack.setVisible(showHuskyTeam);
+      if (showHuskyTeam) {
+        dogPack.update(player.dogs, player, t);
+        const afx = Math.sin(anchor.yaw), afz = Math.cos(anchor.yaw);
+        const bowX = anchor.x + afx * 1.72, bowY = anchor.y + 0.52, bowZ = anchor.z + afz * 1.72;
+        const spine = [[bowX, bowY, bowZ]];
+        for (let row = 0; row < 3; row++) {
+          const dA = player.dogs.find(d => d.row === row && d.side === 1);
+          const dB = player.dogs.find(d => d.row === row && d.side === -1);
+          const mx = (dA.x + dB.x) * 0.5, mz = (dA.z + dB.z) * 0.5, my = (dA.y + dB.y) * 0.5 + 0.56;
+          spine.push([mx, my, mz]);
+          ropes.set(row, spine[row][0], spine[row][1], spine[row][2], mx, my, mz);
+          const baseIdx = 3 + row * 2;
+          ropes.set(baseIdx, spine[row][0], spine[row][1], spine[row][2], dA.x, dA.y + 0.66, dA.z);
+          ropes.set(baseIdx + 1, spine[row][0], spine[row][1], spine[row][2], dB.x, dB.y + 0.66, dB.z);
+        }
+        ropes.commit();
       }
-      ropes.commit();
 
-      // Snow spray (runners or ski edges + big bare-paper landing burst)
+      // Snow spray (runners or ski edges + big bare-paper landing burst; hidden while flying/terrace)
       const rx = Math.cos(player.yaw), rz = -Math.sin(player.yaw);
-      const spFactor = player.mode === 'foot' ? 0 : clamp((player.speed - 3) / 24, 0, 1.4);
+      const spFactor = (player.mode === 'foot' || isFlying || isTerrace) ? 0 : clamp((player.speed - 3) / 24, 0, 1.4);
       const driftBoost = clamp(Math.abs(player.lateralSpeed) / 5.0 + (player.mode === 'skis' ? Math.abs(player.steerVisual) * 0.8 : 0), 0, 1.3);
       const landAmt = player.landingBurst;
       spray.fill((i, n) => {
@@ -1072,9 +1413,9 @@ export function createWorld(isPhone) {
         return [bx - fx * back * ag + rx * kickLat * ag, player.y + up * ag - 1.45 * ag * ag, bz - fz * back * ag + rz * kickLat * ag, 0.1 + ag * (0.45 + driftBoost * 0.3), 0.62 * clamp(spFactor, 0, 1) * (1 - ag)];
       });
 
-      // Sparse 3D rushing snow crystals (stronger in Storm; off in reduced motion)
+      // Sparse 3D rushing snow crystals (stronger in Storm; silent calm above the clouds; off in reduced motion)
       const inStorm = currentMood === 'storm';
-      const showWind = !reducedMotion && (player.speed > 9 || inStorm);
+      const showWind = !reducedMotion && !aboveClouds && (player.speed > 9 || inStorm);
       wind.fill(i => {
         if (!showWind) return [player.x, player.y - 40, player.z, 0, 0];
         const span = 34;

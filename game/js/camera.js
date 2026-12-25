@@ -2,7 +2,7 @@
 // No camera shake by default (so woodcut lines never crawl).
 
 import { clamp, mix } from '../../art-direction/js/kit.js';
-import { h } from './land.js';
+import { h, CLOUD_DECK } from './land.js';
 import { wrapAngle } from './travel.js';
 
 export function createCameraState() {
@@ -31,7 +31,8 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
 
   if (yawIn !== 0 || pitchIn !== 0 || controls.touchCamActive) {
     camState.userYaw = wrapAngle(camState.userYaw + yawIn * 1.45 * dt);
-    camState.userPitch = clamp(camState.userPitch + pitchIn * 1.0 * dt, -0.28, 1.05);
+    const maxPitch = player.mode === 'flying' ? 1.32 : 1.05;
+    camState.userPitch = clamp(camState.userPitch + pitchIn * 1.0 * dt, -0.35, maxPitch);
     camState.idleTime = 0;
   } else {
     camState.idleTime += dt;
@@ -52,7 +53,24 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
   const phoneWide = asp < 0.85 ? mix(1.18, 1.0, clamp((asp - 0.42) / 0.43, 0, 1)) : 1.0;
 
   let targetDist, targetHeight, targetFov, sideBias, lookAhead, lookYOff, targetRoll;
-  if (player.mode === 'sleigh') {
+  if (player.mode === 'flying') {
+    const speedT = clamp((player.speed - 18) / 37, 0, 1);
+    targetDist = mix(16.2, 13.0, speedT) * phoneWide * camState.userZoom;
+    targetHeight = mix(2.6, 1.8, speedT);
+    targetFov = mix(46, 58, speedT);
+    sideBias = asp < 0.85 ? 0.44 : 0.56;
+    lookAhead = 4.2;
+    lookYOff = 1.35;
+    targetRoll = reducedMotion ? 0 : clamp(player.roll * 0.22, -0.075, 0.075);
+  } else if (player.mode === 'terrace') {
+    targetDist = 7.6 * phoneWide * camState.userZoom;
+    targetHeight = 2.0;
+    targetFov = 48;
+    sideBias = 0.22;
+    lookAhead = 1.6;
+    lookYOff = 1.5;
+    targetRoll = 0;
+  } else if (player.mode === 'sleigh') {
     const speedT = clamp((player.speed - 4) / 28, 0, 1);
     targetDist = mix(11.0, 7.0, speedT) * phoneWide * camState.userZoom;
     targetHeight = mix(2.6, 1.3, speedT);
@@ -81,9 +99,11 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
     targetRoll = 0;
   }
 
-  const speedPitch = player.mode === 'foot' ? 0.10 : mix(0.05, -0.02, clamp((player.speed - 4) / 28, 0, 1));
+  const speedPitch = (player.mode === 'foot' || player.mode === 'terrace') ? 0.10
+    : player.mode === 'flying' ? 0.07
+    : mix(0.05, -0.02, clamp((player.speed - 4) / 28, 0, 1));
   const targetYaw = wrapAngle(player.yaw + Math.PI + sideBias + camState.userYaw);
-  const targetPitch = clamp(0.02 + speedPitch + camState.userPitch, -0.18, 1.15);
+  const targetPitch = clamp(0.02 + speedPitch + camState.userPitch, -0.28, player.mode === 'flying' ? 1.36 : 1.15);
 
   if (!camState.initialized) {
     camState.curYaw = targetYaw;
@@ -114,7 +134,7 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
   let pz = lookZ + Math.cos(camState.curYaw) * cp * camState.curDist;
   let py = lookY + Math.sin(camState.curPitch) * camState.curDist + camState.curHeight * 0.42;
 
-  const floorY = h(px, pz) + 0.75;
+  const floorY = player.mode === 'terrace' ? (CLOUD_DECK.cityY + 0.85) : (h(px, pz) + 0.75);
   if (py < floorY) py = floorY;
 
   // Inside a round bunker salon: calm, warm framing of the host & signature props; I J K L / U O always work!

@@ -93,6 +93,8 @@ export function createRulesState() {
     },
     workerTalkDays: {}, // workerId -> first dayNumber spoken to
     gateUnlocked: false, // true once name is on the gate list -> gate opens & red ribbon appears on sleigh
+    reindeerArrived: false, // true once the harnessed red sleigh arrives by your settlement
+    sawStatueBack: false, // silent flag so Noticing increments once when flying behind the Colossus
   };
 }
 
@@ -383,6 +385,7 @@ export function completeErrand(rules, errandId) {
   let justUnlockedGate = false;
   if (!rules.gateUnlocked && (errandId === 'alastair-3' || rules.errands.done.length >= 5)) {
     rules.gateUnlocked = true;
+    rules.reindeerArrived = true;
     justUnlockedGate = true;
   }
   return { ok: true, errand: e, levelUp, justUnlockedGate };

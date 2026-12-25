@@ -2,7 +2,7 @@
 // Deterministic (no Math.random()). Keeps computeAutoInput() exact for Milestone 1 run tests.
 
 import { clamp } from '../../art-direction/js/kit.js';
-import { runX, ROUTES, PLACES } from './land.js';
+import { runX, ROUTES, PLACES, CLOUD_DECK } from './land.js';
 import { wrapAngle, mountSleigh } from './travel.js';
 
 // Connected full-valley grand tour visiting every named place along the lamp-lit roads:
@@ -67,7 +67,7 @@ export function createAutoState() {
 }
 
 export function startAutoTour(auto, st, customRoute = null) {
-  if (st.mode !== 'sleigh') mountSleigh(st);
+  if (st.mode !== 'sleigh' && st.mode !== 'flying' && st.mode !== 'terrace') mountSleigh(st);
   auto.active = true;
   auto.route = customRoute || GRAND_TOUR;
   auto.stuckTimer = 0;
@@ -117,9 +117,27 @@ export function computeAutoInput(st, trees = [], opts = {}) {
   };
 }
 
-// Full-valley waypoint steering for Watch Me Play (P) across all landmarks and routes.
+// Full-valley waypoint steering for Watch Me Play (P) across all landmarks, routes, and reindeer flight.
 export function stepAuto(auto, st, trees, dt) {
   if (!auto.active) return null;
+  if (st.mode === 'flying') {
+    // Graceful scenic flight: climb steadily through storm to y = 330 m, then orbit the Sky City & settlement gap!
+    const climb = st.y < CLOUD_DECK.cityY + 6 ? 1.0 : (st.y > CLOUD_DECK.cityY + 18 ? -0.35 : 0);
+    const orbitR = 135;
+    const ang = Math.atan2(st.x - CLOUD_DECK.cityX, st.z - CLOUD_DECK.cityZ) + 0.42;
+    const tx = CLOUD_DECK.cityX + Math.sin(ang) * orbitR;
+    const tz = CLOUD_DECK.cityZ + Math.cos(ang) * orbitR;
+    const err = wrapAngle(Math.atan2(tx - st.x, tz - st.z) - st.yaw);
+    return { throttle: climb, steer: clamp(err * 1.4, -0.8, 0.8), brake: false, burst: false, pat: false };
+  }
+  if (st.mode === 'terrace') {
+    // Stroll calmly around the circular marble terrace
+    const ang = Math.atan2(st.x - CLOUD_DECK.cityX, st.z - CLOUD_DECK.cityZ) + 0.35;
+    const tx = CLOUD_DECK.cityX + Math.sin(ang) * 20.5;
+    const tz = CLOUD_DECK.cityZ + Math.cos(ang) * 20.5;
+    const err = wrapAngle(Math.atan2(tx - st.x, tz - st.z) - st.yaw);
+    return { throttle: 0.8, steer: clamp(err * 1.8, -1, 1), brake: false, burst: false, pat: false };
+  }
   if (st.mode !== 'sleigh') mountSleigh(st);
 
   const route = auto.route;

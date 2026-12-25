@@ -11,4 +11,7 @@ export const RED = {
   'glasshouse tomato': 'grown under glass heated by his coal',
   'unasked sleigh ribbon': 'tied onto your sleigh bow once your name enters the gate list',
   'gate seal ribbon': 'his crimson seal on the northern gate arch',
+  'reindeer sleigh body': 'his swan-backed gilded gift that arrives harnessed one night',
+  'reindeer harness and collars': 'his team and red traces',
+  'sky city hall door seal': 'his crimson archway banner at the entrance to his hall',
 };

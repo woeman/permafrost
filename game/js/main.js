@@ -2,8 +2,8 @@
 
 import { THREE, clamp } from '../../art-direction/js/kit.js';
 import { Painter, setup } from '../../art-direction/js/styles.js';
-import { PLACES, h, runX, VALLEY } from './land.js';
-import { createSleighState, stepPlayer, swapMode, mountSleigh, callDogs, resetRun, DT } from './travel.js';
+import { PLACES, h, runX, VALLEY, CLOUD_DECK } from './land.js';
+import { createSleighState, stepPlayer, swapMode, mountSleigh, callDogs, resetRun, startFlying, landFromFlight, DT } from './travel.js';
 import { createCameraState, updateCamera } from './camera.js';
 import { createAutoState, startAutoTour, buildPlaceRoute, stepAuto } from './auto.js';
 import { createWorld } from './world.js';
@@ -162,6 +162,26 @@ function handleActionKey() {
     interactResident(world.activeBunker);
     return;
   }
+  if (player.mode === 'flying') {
+    const landed = landFromFlight(player);
+    if (landed === 'terrace') {
+      playLowBell();
+      world.applyMood('day');
+      rules.currentMood = 'day';
+    } else if (landed === 'valley') {
+      world.prewarmAround(player.x, player.z);
+    }
+    camState.initialized = false;
+    return;
+  }
+  if (player.mode === 'terrace') {
+    const dSled = Math.hypot(player.x - (CLOUD_DECK.cityX + 9.5), player.z - (CLOUD_DECK.cityZ - 17.2));
+    if (dSled < 7.5) {
+      startFlying(player, { x: CLOUD_DECK.cityX + 18, y: CLOUD_DECK.cityY + 8, z: CLOUD_DECK.cityZ - 26, yaw: -2.2 });
+      camState.initialized = false;
+      return;
+    }
+  }
   if (world.town.cursor.active) {
     if (!world.town.cursor.valid) {
       strips.showSpeech('Settlement', 'Clear snow is needed before you put that down.', 2.2);
@@ -198,6 +218,17 @@ function handleActionKey() {
     } else {
       strips.showSpeech('Noticeboard', 'Hands available. Warm soup is laid out by the hall door.', 3.8);
     }
+    return;
+  }
+
+  const nearReindeer = (rules.reindeerArrived || rules.gateUnlocked)
+    && player.mode !== 'flying' && player.mode !== 'terrace'
+    && Math.hypot(player.x - CLOUD_DECK.reindeerSpot.x, player.z - CLOUD_DECK.reindeerSpot.z) < 11.5;
+  if (nearReindeer && player.speed < 8.0) {
+    auto.active = false;
+    startFlying(player, { x: CLOUD_DECK.reindeerSpot.x, z: CLOUD_DECK.reindeerSpot.z });
+    camState.initialized = false;
+    strips.hideSpeech();
     return;
   }
 
@@ -518,7 +549,8 @@ resize();
 let avgMs = 16.6, slowTicks = 0, frameCount = 0;
 let lastCalls = 0, lastTris = 0, maxPauseMs = 0;
 let lastNow = performance.now();
-let acc = 0, noticeTick = 0, townSoundTick = 0;
+let acc = 0, noticeTick = 0, townSoundTick = 0, shiftBellTick = 0;
+let lastFlightZone = 'ground';
 
 function readPlayerInput() {
   const throttle = (held.has('w') || held.has('arrowup') ? 1 : 0)
@@ -565,7 +597,8 @@ function stepAutoGather(dt) {
 }
 
 function tick(now) {
-  requestAnimationFrame(tick);
+  world.precompile(renderer);
+requestAnimationFrame(tick);
   const gap = now - lastNow;
   lastNow = now;
   if (document.hidden) return;
@@ -614,8 +647,15 @@ function tick(now) {
       const justDrifted = player.driftBoost > prevDrift;
       recordTravelProgress(rules, player, dMove, justJumped, justDrifted, DT);
 
-      // Silent Noticing increment if stopped looking at the camp ridge or the ICE WALL tally marks
-      if (player.speed < 2.0) {
+      // Silent Noticing increment when pausing by the camp ridge or wall, or flying behind the Colossus!
+      if ((player.mode === 'flying' || player.mode === 'terrace') && !rules.sawStatueBack) {
+        const dStat = Math.hypot(player.x - CLOUD_DECK.cityX, player.z - CLOUD_DECK.cityZ);
+        if (player.z > CLOUD_DECK.cityZ + 12 && dStat < 95 && player.y > CLOUD_DECK.topY) {
+          rules.sawStatueBack = true;
+          addNoticing(rules, 2);
+          persist();
+        }
+      } else if (player.speed < 2.0 && player.mode !== 'flying' && player.mode !== 'terrace') {
         const nearCamp = Math.hypot(player.x - PLACES.camp.x, player.z - PLACES.camp.z) < 90;
         const nearWall = player.z > VALLEY.gateZ - 85;
         if (nearCamp || nearWall) {
@@ -624,8 +664,37 @@ function tick(now) {
         }
       }
 
-      const changedMood = advanceClock(rules, DT);
-      if (changedMood) switchMood(changedMood);
+      // Altitude-driven weather in flight: long climb through Storm, then roller wipe into sunlit silence above clouds!
+      if (player.mode === 'flying') {
+        const zone = player.y >= CLOUD_DECK.topY ? 'clouds' : (player.y >= CLOUD_DECK.bottomY ? 'storm' : 'ground');
+        if (zone !== lastFlightZone) {
+          lastFlightZone = zone;
+          if (zone === 'storm' && rules.currentMood !== 'storm') {
+            rules.currentMood = 'storm';
+            switchMood('storm');
+          } else if (zone === 'clouds') {
+            rules.currentMood = 'day';
+            switchMood('day');
+            playLowBell();
+          } else if (zone === 'ground' && rules.currentMood === 'storm' && !rules.weatherOverride) {
+            rules.currentMood = 'day';
+            switchMood('day');
+          }
+        }
+      } else if (player.mode === 'terrace') {
+        lastFlightZone = 'clouds';
+        if (rules.currentMood !== 'day') { rules.currentMood = 'day'; world.applyMood('day'); }
+      } else {
+        lastFlightZone = 'ground';
+        const changedMood = advanceClock(rules, DT);
+        if (changedMood) {
+          switchMood(changedMood);
+          if (changedMood === 'night' && rules.gateUnlocked && !rules.reindeerArrived) {
+            rules.reindeerArrived = true;
+            persist();
+          }
+        }
+      }
       acc -= DT;
     }
 
@@ -637,8 +706,11 @@ function tick(now) {
     }
   }
 
-  // Subtle workshop hammering & belfry chimes when strolling around the growing settlement
-  if (!paused && Math.hypot(player.x - TOWN_CENTER.x, player.z - TOWN_CENTER.z) < 42) {
+  // Subtle workshop hammering in settlement & shift-change city bell above the clouds
+  if (!paused && (player.mode === 'terrace' || (player.mode === 'flying' && player.y >= CLOUD_DECK.topY))) {
+    shiftBellTick += dt;
+    if (shiftBellTick > 36) { shiftBellTick = 0; playLowBell(); }
+  } else if (!paused && Math.hypot(player.x - TOWN_CENTER.x, player.z - TOWN_CENTER.z) < 42) {
     townSoundTick += dt;
     if (townSoundTick > 2.4) {
       townSoundTick = 0;
@@ -646,9 +718,12 @@ function tick(now) {
     }
   }
 
-  const nearNeighbour = world.activeBunker ? null : world.people.nearest(player, 7.5);
-  const nearWorker = world.activeBunker ? null : world.people.nearestWorker(player, 7.5);
-  const nearBunker = world.activeBunker ? null : world.nearestBunker(player, 13.5);
+  const nearNeighbour = (world.activeBunker || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearest(player, 7.5);
+  const nearWorker = (world.activeBunker || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearestWorker(player, 7.5);
+  const nearBunker = (world.activeBunker || player.mode === 'flying' || player.mode === 'terrace') ? null : world.nearestBunker(player, 13.5);
+  const nearReindeer = !world.activeBunker && (rules.reindeerArrived || rules.gateUnlocked)
+    && player.mode !== 'flying' && player.mode !== 'terrace'
+    && Math.hypot(player.x - CLOUD_DECK.reindeerSpot.x, player.z - CLOUD_DECK.reindeerSpot.z) < 11.5;
   updateCamera(world.camera, camState, player, readCameraControls(), dt, {
     reducedMotion: rules.reducedMotion,
     speaker: strips.getSpeaker(),
@@ -662,9 +737,10 @@ function tick(now) {
     nearNeighbour,
     nearWorker,
     nearBunker,
+    nearReindeer,
     insideBunker: world.activeBunker,
     interiorPlayer: world.interiorPlayer,
-    nearNoticeboard: !world.activeBunker && world.town.nearNoticeboard(player),
+    nearNoticeboard: !world.activeBunker && player.mode !== 'flying' && player.mode !== 'terrace' && world.town.nearNoticeboard(player),
     buildCursor: world.town.cursor,
     onGatherFinish: finishGather,
   });
@@ -700,15 +776,20 @@ window.pf = {
     const levels = {};
     for (const k of Object.keys(rules.xp)) levels[k] = tradeLevel(rules, k);
     return {
-      milestone: 5,
+      milestone: 6,
       mode: player.mode,
       mood: rules.currentMood,
       dayNumber: rules.dayNumber,
       x: +player.x.toFixed(2),
       y: +player.y.toFixed(2),
       z: +player.z.toFixed(2),
+      altitude: +player.y.toFixed(1),
       speed: +player.speed.toFixed(2),
       grounded: player.grounded,
+      flightClimbTime: +(player.flightClimbTime || 0).toFixed(2),
+      brokeCloudsAt: player.brokeCloudsAt ?? null,
+      reindeerArrived: rules.reindeerArrived,
+      sawStatueBack: rules.sawStatueBack,
       runTime: +player.runTime.toFixed(2),
       finished: player.finished,
       finishTime: player.finishTime,
@@ -745,8 +826,35 @@ window.pf = {
   },
   unlockGate() {
     rules.gateUnlocked = true;
+    rules.reindeerArrived = true;
     persist();
     return true;
+  },
+  fly(opts = {}) {
+    rules.reindeerArrived = true;
+    auto.active = false;
+    if (opts.above) {
+      startFlying(player, {
+        x: opts.x ?? -34,
+        y: opts.y ?? 334,
+        z: opts.z ?? 526,
+        yaw: opts.yaw ?? 0.34,
+      });
+      rules.currentMood = 'day';
+      world.applyMood('day');
+      lastFlightZone = 'clouds';
+    } else if (opts.x !== undefined || opts.y !== undefined || opts.z !== undefined) {
+      startFlying(player, opts);
+      lastFlightZone = player.y >= CLOUD_DECK.topY ? 'clouds' : (player.y >= CLOUD_DECK.bottomY ? 'storm' : 'ground');
+      const m = lastFlightZone === 'storm' ? 'storm' : 'day';
+      rules.currentMood = m;
+      world.applyMood(m);
+    } else {
+      startFlying(player, { x: CLOUD_DECK.reindeerSpot.x, z: CLOUD_DECK.reindeerSpot.z });
+      lastFlightZone = 'ground';
+    }
+    camState.initialized = false;
+    return { x: player.x, y: player.y, z: player.z, mode: player.mode };
   },
   give(item, qty = 10) {
     // Helper for inspecting/testing later stages without grinding
@@ -756,6 +864,21 @@ window.pf = {
   go(place) {
     const p = PLACES[place];
     if (!p) return false;
+    if (place === 'skyCity') {
+      rules.reindeerArrived = true;
+      player.mode = 'terrace';
+      player.x = CLOUD_DECK.cityX;
+      player.y = CLOUD_DECK.cityY + 0.1;
+      player.z = CLOUD_DECK.cityZ - 19.5;
+      player.yaw = 0; player.vx = 0; player.vy = 0; player.vz = 0; player.speed = 0;
+      player.pitch = 0; player.roll = 0; player.grounded = true;
+      rules.currentMood = 'day';
+      world.applyMood('day');
+      lastFlightZone = 'clouds';
+      camState.initialized = false;
+      return true;
+    }
+    if (player.mode === 'flying' || player.mode === 'terrace') player.mode = 'sleigh';
     player.x = p.x; player.z = p.z; player.y = h(p.x, p.z);
     player.vx = 0; player.vy = 0; player.vz = 0; player.speed = 0; player.grounded = true;
     player.yaw = place === 'lowPass' ? Math.atan2(runX(10) - p.x, 10) : 0;
@@ -788,4 +911,5 @@ window.pf = {
   },
 };
 
+world.precompile(renderer);
 requestAnimationFrame(tick);

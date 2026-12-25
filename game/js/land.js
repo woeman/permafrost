@@ -44,6 +44,19 @@ export const PLACES = {
   bunkerRow:  { id: 'bunkerRow',  name: 'Bunker Row',      x: 245,       z: 660, mapVisible: true },
   // No road is marked to the camp and it never gets a printed label on the map.
   camp:       { id: 'camp',       name: 'The Ridge',       x: -215,      z: 575, mapVisible: false },
+  // Above the clouds (Milestone 6): sky city floating at y = 325 m directly above the valley
+  skyCity:    { id: 'skyCity',    name: 'Above the Clouds',x: 0,         y: 325, z: 620, mapVisible: false },
+};
+
+export const CLOUD_DECK = {
+  bottomY: 105,   // Storm cloud base
+  topY:    292,   // Breaking into clear sunlit sky above the clouds (25-40 s climb from ground!)
+  cityX:   0,
+  cityY:   325,
+  cityZ:   620,
+  terraceR: 25.5,
+  // Where the harnessed red sleigh arrives quietly one night just outside your settlement
+  reindeerSpot: { x: -126, z: 466 },
 };
 
 // Five bunkers along Bunker Row (five gold slits in five hills; two are visible right from the Long Run).

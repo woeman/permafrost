@@ -2,7 +2,7 @@
 // Fixed 1/60 s step, deterministic seeded hash only, zero Math.random(), pure Node-compatible.
 
 import { clamp, mix, hash } from '../../art-direction/js/kit.js';
-import { h, normalAt, runX, VALLEY } from './land.js';
+import { h, normalAt, runX, VALLEY, CLOUD_DECK } from './land.js';
 import { DOG_ROSTER, PROPOSALS } from './open.js';
 
 export const DT = 1 / 60;
@@ -48,6 +48,19 @@ export const FOOT_CFG = {
   turnRate: 3.4,
   jumpVel: 5.0,
   airGravity: 15.0,
+};
+
+// Reindeer sleigh flying (Milestone 6): 18 to 55 m/s, easy to hold level, 25-40 s climb through storm,
+// cannot crash or strand the player.
+export const FLY_CFG = {
+  minSpeed: 18.0,
+  cruiseSpeed: 32.0,
+  maxSpeed: 55.0,
+  climbSpeed: 7.4,    // ~30-37 s climb from valley snow to cloud top (292 m) — squarely in 25-40 s!
+  diveSpeed: 14.0,
+  turnRate: 1.05,
+  floorCushion: 10.0, // Soft cushion above snow so flying can never crash
+  maxAlt: 430.0,
 };
 
 export function createSleighState(startZ = 4) {
@@ -130,7 +143,7 @@ export function resetRun(st) {
 // - On skis -> hops back on sleigh if within 10 m, otherwise steps out onto foot.
 // - On foot -> hops on sleigh if within 8 m, otherwise clips into skis.
 export function swapMode(st) {
-  if (st.tipped > 0) return st.mode;
+  if (st.tipped > 0 || st.mode === 'flying' || st.mode === 'terrace') return st.mode;
   const dSleigh = Math.hypot(st.x - st.sleigh.x, st.z - st.sleigh.z);
 
   if (st.mode === 'sleigh') {
@@ -193,7 +206,7 @@ export function mountSleigh(st) {
 
 // C calls the dogs from anywhere in the valley — they trot cleanly over to your side.
 export function callDogs(st) {
-  if (st.mode === 'sleigh') return false;
+  if (st.mode === 'sleigh' || st.mode === 'flying' || st.mode === 'terrace') return false;
   st.sleigh.calling = true;
   st.sleigh.callTimer = 0;
   st.barkTimer = 0.8;
@@ -224,9 +237,161 @@ function syncParkedSleigh(st) {
 
 // Unified fixed-step dispatcher (keeps stepSleigh export for Milestone 1 tests).
 export function stepPlayer(st, input, trees = [], dt = DT) {
+  if (st.mode === 'flying') return stepFlying(st, input, dt);
+  if (st.mode === 'terrace') return stepTerrace(st, input, dt);
   if (st.mode === 'sleigh') return stepSleigh(st, input, trees, dt);
   if (st.mode === 'skis') return stepSkis(st, input, trees, dt);
   return stepFoot(st, input, trees, dt);
+}
+
+// Launch into reindeer flight (free per OPEN.flyingCost = null).
+export function startFlying(st, fromSpot = null) {
+  if (st.mode === 'sleigh') syncParkedSleigh(st);
+  const sx = fromSpot ? fromSpot.x : st.x;
+  const sz = fromSpot ? fromSpot.z : st.z;
+  const sy = fromSpot && fromSpot.y !== undefined ? fromSpot.y : Math.max(h(sx, sz) + 4, st.y + 4);
+  st.mode = 'flying';
+  st.x = sx;
+  st.y = sy;
+  st.z = sz;
+  // Face along the valley toward the Sky City so climbing frames clouds & sky city cleanly
+  st.yaw = fromSpot?.yaw !== undefined ? fromSpot.yaw : Math.atan2(CLOUD_DECK.cityX - sx, CLOUD_DECK.cityZ - sz);
+  st.speed = 24.0;
+  st.vx = Math.sin(st.yaw) * st.speed;
+  st.vz = Math.cos(st.yaw) * st.speed;
+  st.vy = 4.5;
+  st.pitch = -0.14;
+  st.roll = 0;
+  st.grounded = false;
+  st.flightClimbTime = 0;
+  st.brokeCloudsAt = sy >= CLOUD_DECK.topY ? 0 : null;
+  return st;
+}
+
+// Land safely: on the Sky City marble terrace if nearby, otherwise gently on the valley snow below.
+// Never strands or crashes the player.
+export function landFromFlight(st) {
+  if (st.mode !== 'flying') return null;
+  const dCity = Math.hypot(st.x - CLOUD_DECK.cityX, st.z - CLOUD_DECK.cityZ);
+  if (dCity < 55 && st.y > CLOUD_DECK.topY - 25) {
+    // Land cleanly on the front terrace facing the Colossus & Santa's Hall entrance
+    st.mode = 'terrace';
+    st.x = CLOUD_DECK.cityX;
+    st.y = CLOUD_DECK.cityY + 0.1;
+    st.z = CLOUD_DECK.cityZ - 19.5;
+    st.yaw = 0; // facing +Z toward the Colossus & hall
+    st.vx = 0; st.vy = 0; st.vz = 0; st.speed = 0;
+    st.pitch = 0; st.roll = 0; st.grounded = true;
+    return 'terrace';
+  }
+  // Land cleanly back in the valley (never stranded!)
+  st.mode = 'sleigh';
+  st.x = clamp(st.x, VALLEY.xMin + 40, VALLEY.xMax - 40);
+  st.z = clamp(st.z, VALLEY.zMin + 40, VALLEY.gateZ - 6);
+  st.y = h(st.x, st.z);
+  st.vx = Math.sin(st.yaw) * 8;
+  st.vz = Math.cos(st.yaw) * 8;
+  st.vy = 0;
+  st.speed = 8;
+  st.pitch = 0; st.roll = 0; st.grounded = true;
+  st.dogYaw = st.yaw;
+  syncParkedSleigh(st);
+  return 'valley';
+}
+
+// Reindeer flight physics (18..55 m/s, self-levelling, storm climb -> sunlit silence above clouds).
+export function stepFlying(st, input, dt = DT) {
+  st.t += dt;
+  const steerIn = clamp(input.steer || 0, -1, 1);
+  const pitchIn = clamp(input.throttle || 0, -1, 1); // W = climb, S = dive, release = hold level!
+  const burstIn = !!input.burst;
+  const brakeIn = !!input.brake;
+
+  st.steerVisual += (steerIn - st.steerVisual) * (1 - Math.exp(-6 * dt));
+  st.yaw = wrapAngle(st.yaw + steerIn * FLY_CFG.turnRate * dt);
+
+  // Target airspeed: 18 (brake) .. 32 (cruise) .. 55 (burst)
+  const targetSpeed = brakeIn ? FLY_CFG.minSpeed : (burstIn ? FLY_CFG.maxSpeed : FLY_CFG.cruiseSpeed);
+  st.speed += (targetSpeed - st.speed) * (1 - Math.exp(-2.2 * dt));
+  st.speed = clamp(st.speed, FLY_CFG.minSpeed, FLY_CFG.maxSpeed);
+
+  // Easy to hold level: W climbs smoothly (~9.2 m/s), S dives smoothly, releasing W/S glides dead level!
+  let targetVy = 0;
+  if (pitchIn > 0.05) targetVy = pitchIn * FLY_CFG.climbSpeed * (burstIn ? 1.12 : 1.0);
+  else if (pitchIn < -0.05) targetVy = pitchIn * FLY_CFG.diveSpeed;
+  st.vy += (targetVy - st.vy) * (1 - Math.exp(-4.5 * dt));
+
+  const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
+  st.vx = fx * st.speed;
+  st.vz = fz * st.speed;
+  st.x += st.vx * dt;
+  st.y += st.vy * dt;
+  st.z += st.vz * dt;
+
+  // Soft valley airspace loop (keep smoothly over the valley & sky city so you never get lost)
+  const maxR = 920;
+  const dxC = st.x, dzC = st.z - 450;
+  const distC = Math.hypot(dxC, dzC);
+  if (distC > maxR) {
+    const inward = Math.atan2(-dxC, -dzC);
+    st.yaw = wrapAngle(st.yaw + wrapAngle(inward - st.yaw) * 1.4 * dt);
+  }
+
+  // Soft snow-cushion floor & ceiling — impossible to crash or fall through!
+  const minY = h(st.x, st.z) + FLY_CFG.floorCushion;
+  if (st.y < minY) { st.y = minY; st.vy = Math.max(0, st.vy); }
+  if (st.y > FLY_CFG.maxAlt) { st.y = FLY_CFG.maxAlt; st.vy = Math.min(0, st.vy); }
+
+  // Soft obstacle avoidance around the central Sky City drums & statue so you glide smoothly past or over
+  const dCity = Math.hypot(st.x - CLOUD_DECK.cityX, st.z - CLOUD_DECK.cityZ);
+  if (dCity < 27 && st.y > CLOUD_DECK.cityY - 12 && st.y < CLOUD_DECK.cityY + 4) {
+    st.y = CLOUD_DECK.cityY + 4;
+    st.vy = Math.max(0, st.vy);
+  }
+  if (dCity < 17 && st.y > CLOUD_DECK.cityY + 2 && st.y < CLOUD_DECK.cityY + 42) {
+    const push = 17.5 / Math.max(dCity, 0.5);
+    st.x = CLOUD_DECK.cityX + (st.x - CLOUD_DECK.cityX) * push;
+    st.z = CLOUD_DECK.cityZ + (st.z - CLOUD_DECK.cityZ) * push;
+  }
+
+  // Track climb time until breaking cleanly through the cloud deck
+  if (st.brokeCloudsAt === null) {
+    st.flightClimbTime = (st.flightClimbTime || 0) + dt;
+    if (st.y >= CLOUD_DECK.topY) st.brokeCloudsAt = +st.flightClimbTime.toFixed(2);
+  }
+
+  const targetPitch = clamp(-st.vy * 0.025, -0.32, 0.32);
+  const targetRoll = clamp(-steerIn * 0.34, -0.38, 0.38);
+  st.pitch += (targetPitch - st.pitch) * (1 - Math.exp(-5 * dt));
+  st.roll += (targetRoll - st.roll) * (1 - Math.exp(-5 * dt));
+  st.grounded = false;
+  return st;
+}
+
+// Walking calmly on the Sky City marble terrace (radius 24.5 m around the Colossus).
+export function stepTerrace(st, input, dt = DT) {
+  st.t += dt;
+  const steerIn = clamp(input.steer || 0, -1, 1);
+  const throttleIn = clamp(input.throttle || 0, -1, 1);
+  const runIn = !!input.burst;
+
+  st.yaw = wrapAngle(st.yaw + steerIn * FOOT_CFG.turnRate * dt);
+  const spd = throttleIn * (runIn ? FOOT_CFG.runSpeed : FOOT_CFG.walkSpeed);
+  st.vx = Math.sin(st.yaw) * spd;
+  st.vz = Math.cos(st.yaw) * spd;
+  st.x += st.vx * dt;
+  st.z += st.vz * dt;
+  st.speed = Math.hypot(st.vx, st.vz);
+  if (st.speed > 0.2) st.walkCycle += st.speed * dt * 2.1;
+
+  // Keep safely on the marble terrace (cannot fall off edge or clip into middle drum!)
+  const dx = st.x - CLOUD_DECK.cityX, dz = st.z - CLOUD_DECK.cityZ;
+  const r = Math.hypot(dx, dz);
+  if (r > 24.2) { st.x = CLOUD_DECK.cityX + (dx / r) * 24.2; st.z = CLOUD_DECK.cityZ + (dz / r) * 24.2; }
+  if (r < 16.8) { st.x = CLOUD_DECK.cityX + (dx / (r || 1)) * 16.8; st.z = CLOUD_DECK.cityZ + (dz / (r || 1)) * 16.8; }
+  st.y = CLOUD_DECK.cityY + 0.1;
+  st.vy = 0; st.pitch = 0; st.roll = 0; st.grounded = true;
+  return st;
 }
 
 // One deterministic fixed-step physics tick for the husky sleigh (dt = 1/60).

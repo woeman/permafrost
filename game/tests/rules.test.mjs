@@ -12,9 +12,9 @@ import { TRADES, BUILD_COSTS } from '../content/things.js';
 import { NEIGHBOURS, CAMP_WORKERS } from '../content/talk.js';
 import { ERRANDS } from '../content/errands.js';
 import { snapToRingGrid, canPlaceBuilding, TOWN_CENTER } from '../js/town.js';
-import { createSleighState, stepPlayer, DT } from '../js/travel.js';
+import { createSleighState, stepPlayer, startFlying, landFromFlight, FLY_CFG, DT } from '../js/travel.js';
 import { createAutoState, startAutoTour, stepAuto } from '../js/auto.js';
-import { buildRunTrees, PLACES } from '../js/land.js';
+import { buildRunTrees, PLACES, CLOUD_DECK, h } from '../js/land.js';
 
 test('experience curve matches Math.round(40 * Math.pow(n - 1, 1.9)) across levels 1 to 40', () => {
   assert.equal(xpForLevel(1), 0);
@@ -258,5 +258,56 @@ test('camp workers withhold their names until asked again on a different day', (
   assert.equal(day2.name, petra.realName);
   assert.equal(day2.knowsName, true);
 });
+
+test('reindeer flight climbs through clouds in 25-40 s, holds level, stays in 18-55 m/s, and never crashes or strands', () => {
+  const st = createSleighState(4);
+  startFlying(st, { x: CLOUD_DECK.reindeerSpot.x, z: CLOUD_DECK.reindeerSpot.z });
+  assert.equal(st.mode, 'flying');
+
+  let minSpd = 999, maxSpd = 0;
+  // Climb steadily until breaking through the cloud deck
+  for (let i = 0; i < 60 * 50; i++) {
+    stepPlayer(st, { throttle: 1, steer: 0.12, brake: false, burst: false }, [], DT);
+    minSpd = Math.min(minSpd, st.speed);
+    maxSpd = Math.max(maxSpd, st.speed);
+    if (st.brokeCloudsAt !== null) break;
+  }
+  assert.ok(st.brokeCloudsAt !== null && st.brokeCloudsAt >= 25 && st.brokeCloudsAt <= 40,
+    `Expected break-through in 25-40s, got ${st.brokeCloudsAt}s`);
+  assert.ok(minSpd >= FLY_CFG.minSpeed - 0.01 && maxSpd <= FLY_CFG.maxSpeed + 0.01,
+    `Speed out of bounds: [${minSpd}, ${maxSpd}]`);
+
+  // Easy to hold level: release W/S for 3 seconds -> vertical velocity settles near 0
+  for (let i = 0; i < 180; i++) stepPlayer(st, { throttle: 0, steer: 0, brake: false, burst: false }, [], DT);
+  assert.ok(Math.abs(st.vy) < 0.1, `Expected level flight, got vy=${st.vy}`);
+
+  // Burst hits 55 m/s max, brake drops to 18 m/s min
+  for (let i = 0; i < 180; i++) stepPlayer(st, { throttle: 0, steer: 0, brake: false, burst: true }, [], DT);
+  assert.ok(st.speed > 53 && st.speed <= 55.01, `Expected burst near 55 m/s, got ${st.speed}`);
+  for (let i = 0; i < 180; i++) stepPlayer(st, { throttle: 0, steer: 0, brake: true, burst: false }, [], DT);
+  assert.ok(st.speed >= 17.99 && st.speed < 20, `Expected brake near 18 m/s, got ${st.speed}`);
+
+  // Diving hard for 35 seconds can NEVER crash into the snow!
+  for (let i = 0; i < 60 * 35; i++) {
+    stepPlayer(st, { throttle: -1, steer: 0, brake: false, burst: false }, [], DT);
+    assert.ok(st.y >= h(st.x, st.z) + FLY_CFG.floorCushion - 0.05,
+      `Crashed below floor cushion: y=${st.y}, h=${h(st.x, st.z)}`);
+  }
+
+  // Landing near Sky City lands cleanly on the marble terrace, and stepping on terrace stays safe
+  st.x = CLOUD_DECK.cityX + 18; st.z = CLOUD_DECK.cityZ - 24; st.y = CLOUD_DECK.cityY + 8;
+  assert.equal(landFromFlight(st), 'terrace');
+  assert.equal(st.mode, 'terrace');
+  for (let i = 0; i < 120; i++) stepPlayer(st, { throttle: 1, steer: 0, brake: false, burst: true }, [], DT);
+  const rTerr = Math.hypot(st.x - CLOUD_DECK.cityX, st.z - CLOUD_DECK.cityZ);
+  assert.ok(rTerr >= 16.7 && rTerr <= 24.3, `Terrace player stepped off edge: r=${rTerr}`);
+
+  // Take off again and land back in valley -> returns safely to sleigh mode without stranding!
+  startFlying(st, { x: 0, y: 120, z: 450 });
+  assert.equal(landFromFlight(st), 'valley');
+  assert.equal(st.mode, 'sleigh');
+  assert.ok(Math.abs(st.y - h(st.x, st.z)) < 0.05);
+});
+
 
 

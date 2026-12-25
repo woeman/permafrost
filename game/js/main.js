@@ -8,6 +8,7 @@ import {
   startFlying, landFromFlight, restorePlayerFromSave, DT,
 } from './travel.js';
 import { createCameraState, updateCamera } from './camera.js';
+import { createLaunchState, stepLaunch, resetLaunch } from './launch.js';
 import { createAutoState, startAutoTour, buildPlaceRoute, stepAuto } from './auto.js';
 import { createWorld } from './world.js';
 import { createStrips } from './strips.js';
@@ -68,9 +69,12 @@ if (loaded.playerPos) {
   world.prewarmAround(player.x, player.z);
 }
 const camState = createCameraState();
+const launch = createLaunchState();
+launch.launchCount = rules.launchCount || 0;
 const auto = createAutoState();
 const strips = createStrips();
 strips.applyTextScale(rules);
+let holdFHintTimer = 0;
 
 revealMap(rules, player.x, player.z, 205);
 if (rules.currentMood && rules.currentMood !== 'day') world.applyMood(rules.currentMood);
@@ -515,10 +519,10 @@ function bindKeyboard() {
       if (world.town.cursor.active) world.town.rotateCursor();
       return;
     }
-    if (k === 'f' && !strips.isMapOpen() && !strips.isPackOpen()) {
+    if (k === 'f' && !strips.isMapOpen() && !strips.isPackOpen() && !strips.isMenuOpen() && !strips.isSettingsOpen()) {
       e.preventDefault();
-      auto.active = false;
-      swapMode(player);
+      // Part 4: Track F hold cleanly; tap (<0.25 s) swaps sleigh/skis on release, hold starts the launch!
+      held.add('f');
       return;
     }
     if (k === 'c' && !strips.isMapOpen() && !strips.isPackOpen()) {
@@ -821,7 +825,40 @@ requestAnimationFrame(tick);
         inp = readPlayerInput();
       }
 
-      stepPlayer(player, inp, world.trees, DT, worldObstacles);
+      const launchAllowed = !world.inSantaHall && !world.activeBunker && !world.town.cursor.active
+        && !strips.isGathering() && !auto.active && player.mode !== 'flying' && player.mode !== 'terrace';
+      const launchRes = stepLaunch(launch, player, {
+        fDown: held.has('f') || touch.holdF,
+        allowed: launchAllowed,
+        steerIn: (held.has('a') || held.has('arrowleft') ? 1 : 0) - (held.has('d') || held.has('arrowright') ? 1 : 0) + touch.steer,
+        trees: world.trees,
+        obstacles: worldObstacles,
+        dt: DT,
+      });
+      if (launchRes.swapNow) {
+        auto.active = false;
+        swapMode(player);
+      }
+      if (launchRes.bellNow) {
+        playCityBell(1.0);
+      }
+      if (launchRes.launchNow) {
+        rules.launchCount = launch.launchCount;
+        rules.sawHoldFHint = true;
+        persist();
+      }
+      // Show the one-time "Hold F" hint briefly between 4..9 s on a brand-new save, then mark seen forever!
+      if (!rules.sawHoldFHint && player.mode === 'sleigh' && !auto.active && player.runTime > 4.0) {
+        holdFHintTimer += DT;
+        if (holdFHintTimer > 5.0) { rules.sawHoldFHint = true; persist(); }
+      }
+
+      if (launchRes.active) {
+        inp = launchRes.autoInput;
+        if (!launchRes.inBreakAir) stepPlayer(player, inp, world.trees, DT, worldObstacles);
+      } else {
+        stepPlayer(player, inp, world.trees, DT, worldObstacles);
+      }
 
       const dMove = Math.max(0, player.distance - prevDist);
       const justJumped = player.jumpsCleared > prevJumps;
@@ -961,6 +998,8 @@ requestAnimationFrame(tick);
   strips.update(player, auto, rules, dt, {
     printModeLabel: currentPrintMode(rules).label,
     mapView: { panX: camState.mapPanX, panY: camState.mapPanY, zoom: camState.mapZoom },
+    showHoldFHint: !rules.sawHoldFHint && holdFHintTimer > 0 && holdFHintTimer <= 5.0,
+    launchActive: launch.phase === 'summon' || launch.phase === 'charging' || launch.phase === 'committed',
     nearNeighbour,
     nearWorker,
     nearBunker,
@@ -1057,7 +1096,21 @@ window.pf = {
       textSize: currentTextSize(rules).id,
       soundOn: rules.soundOn !== false,
       timeScale,
+      launchPhase: launch.phase,
+      launchBeat: launch.beat,
+      launchCharge: +launch.charge.toFixed(3),
+      wake: +launch.wake.toFixed(3),
     };
+  },
+  setLaunchBeat(tEff) {
+    // Diagnostic helper for inspecting & screenshotting each launch beat cleanly
+    if (player.mode !== 'sleigh') mountSleigh(player);
+    launch.phase = tEff >= 4.0 ? 'committed' : 'charging';
+    launch.duration = 5.5;
+    launch.elapsed = clamp(tEff, 0, 5.45);
+    launch.fHeld = true;
+    stepLaunch(launch, player, { fDown: true, allowed: true, trees: world.trees, obstacles: worldObstacles, dt: 0.0001 });
+    return { beat: launch.beat, charge: launch.charge, wake: launch.wake };
   },
   setTimeScale(s) {
     timeScale = clamp(Number(s) || 1, 1, 8);

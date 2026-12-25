@@ -756,7 +756,7 @@ export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
     st.finishTime = st.runTime;
   }
 
-  if (st.grounded && st.speed > 5.0 && trees.length) {
+  if (st.grounded && st.speed > 5.0 && trees.length && !input.launchInvulnerable) {
     for (let i = 0; i < trees.length; i++) {
       const tr = trees[i];
       if (Math.abs(tr.z - st.z) > 3.5) continue;

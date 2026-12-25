@@ -107,6 +107,8 @@ export function createRulesState() {
     santaGiftReceived: false,
     santaCampAsked: 0,
     mailboxRead: false,
+    sawHoldFHint: false,
+    launchCount: 0,
   };
 }
 

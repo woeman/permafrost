@@ -578,7 +578,9 @@ export function createStrips() {
     const station = findNearbyStation(player);
     const curio = findNearbyCurio(player);
     const dSleigh = Math.hypot(player.x - player.sleigh.x, player.z - player.sleigh.z);
-    if (!auto.active && !overlay && !gather && !buildActive && player.tipped <= 0) {
+    // Part 4: One hint shown once ever: "Hold F" (briefly after a few seconds outdoors on first play)
+    const showHoldFHint = opts.showHoldFHint && !overlay && !gather && !buildActive && !opts.inSantaHall && !opts.insideBunker && player.mode === 'sleigh';
+    if (!auto.active && !overlay && !gather && !buildActive && player.tipped <= 0 && !opts.launchActive) {
       if (opts.inSantaHall) {
         const atDoor = (opts.interiorPlayer?.z || 0) > 6.6;
         // Coat on hook (x = +5.8, OPEN.chair = null): pressing E does nothing & shows no prompt!
@@ -668,6 +670,10 @@ export function createStrips() {
       } else if (player.mode === 'sleigh' && player.speed < 3.2) {
         const nextDog = player.dogs[(player.patDogIndex + 1) % player.dogs.length];
         elAction.textContent = `E  Pat ${nextDog.displayName}`;
+        elAction.hidden = false;
+        elAction.classList.remove('faded');
+      } else if (showHoldFHint) {
+        elAction.textContent = 'Hold F';
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else {

@@ -51,6 +51,8 @@ export function serializeSave(rules, player = null) {
     santaGiftReceived: !!rules.santaGiftReceived,
     santaCampAsked: rules.santaCampAsked || 0,
     mailboxRead: !!rules.mailboxRead,
+    sawHoldFHint: !!rules.sawHoldFHint,
+    launchCount: rules.launchCount || 0,
     exploredHex,
     player: player ? {
       mode: player.mode,
@@ -166,6 +168,10 @@ export function applySaveData(raw, rules = createRulesState()) {
     rules.santaCampAsked = Math.max(0, Math.floor(data.santaCampAsked));
   }
   rules.mailboxRead = !!data.mailboxRead;
+  rules.sawHoldFHint = !!data.sawHoldFHint;
+  if (typeof data.launchCount === 'number' && Number.isFinite(data.launchCount)) {
+    rules.launchCount = Math.max(0, Math.floor(data.launchCount));
+  }
   if (typeof data.exploredHex === 'string' && data.exploredHex.length === (MAP_COLS * MAP_ROWS) / 4) {
     for (let i = 0; i < data.exploredHex.length; i++) {
       const nib = parseInt(data.exploredHex[i], 16);

@@ -10,6 +10,20 @@ Original music for Permafrost, made in [Cadence](https://github.com/woeman/caden
 
 They're MP3s at 128 kbps, about -18 LUFS, and each plays once to its own ending. `game/js/score.js` decides which one plays when.
 
+## Sound effects
+
+The files in `sfx/` are made from scratch in code (filtered noise and simple tones), with no recordings in them: `make_sfx.py` in the same Cadence folder. `game/js/sfx.js` plays them.
+
+| File | Sound |
+|---|---|
+| `huskies-run` | Six dogs running: paws in snow, breath and harness bells |
+| `runners` | Sleigh runners and skis on snow |
+| `step-1` to `step-5` | Boots in cold snow |
+| `snow-spray-1` to `snow-spray-3` | Landings and hard turns |
+| `fly-wind`, `valley-air` | Wind while flying, and the open valley |
+| `magic-lift`, `magic-clouds`, `magic-land`, `magic-find` | Leaving the ground, breaking out above the clouds, coming back, finding something |
+| `howl-far` | A dog a long way off, some nights |
+
 ## Sampled instruments
 
 The synths are played by code. The other instruments come from these free libraries, trimmed, level-matched and saved as MP3 by Cadence:

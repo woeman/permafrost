@@ -9,23 +9,26 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function load() {
   const base = new URL('../../game/', location.href).href;
   let html = await (await fetch(base + 'index.html')).text();
-  html = html.replace('<head>', `<head><base href="${base}"><script>onerror=(m,s,l)=>{parent.__err(m+' '+s+':'+l)};onunhandledrejection=e=>parent.__err('promise '+(e.reason&&e.reason.message||e.reason));{const G=self.WebGL2RenderingContext&&WebGL2RenderingContext.prototype;if(G)for(const k of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','blitFramebuffer','clear']){const f=G[k];G[k]=function(...a){if(!parent.__skip)return f.apply(this,a)}}}{const r=requestAnimationFrame;self.__n=0;self.__ms=0;requestAnimationFrame=f=>r(t=>{const a=performance.now();f(t);self.__ms+=performance.now()-a;self.__n++})}{const c=console.error;console.error=(...a)=>{parent.__err(a.join(' ').slice(0,300));c(...a)}}<\/script>${q.has('no3d') ? `<script src="${new URL('./no3d.js', location.href).href}"><\/script>` : ''}`);
+  // ?next tries the new sound files in prototypes/next in place of the game's own, before they go in
+  const at = d => new URL(d, location.href).href, map = q.has('next') ? `<script type="importmap">{"imports":{"${at('../../game/js/score.js')}":"${at('../next/score.js')}","${at('../../game/js/sfx.js')}":"${at('../next/sfx.js')}"}}<\/script>` : '';
+  html = html.replace('<head>', `<head><base href="${base}">${map}<script>onerror=(m,s,l)=>{parent.__err(m+' '+s+':'+l)};onunhandledrejection=e=>parent.__err('promise '+(e.reason&&e.reason.message||e.reason));{const G=self.WebGL2RenderingContext&&WebGL2RenderingContext.prototype;if(G)for(const k of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','blitFramebuffer','clear']){const f=G[k];G[k]=function(...a){if(!parent.__skip)return f.apply(this,a)}}}{const r=requestAnimationFrame;self.__n=0;self.__ms=0;requestAnimationFrame=f=>r(t=>{const a=performance.now();f(t);self.__ms+=performance.now()-a;self.__n++})}{const c=console.error;console.error=(...a)=>{parent.__err(a.join(' ').slice(0,300));c(...a)}}<\/script>${q.has('no3d') ? `<script src="${new URL('./no3d.js', location.href).href}"><\/script>` : ''}`);
   window.__err = m => { if (/ANGLE_instanced_arrays/.test(m)) return; if (errs.length < 12) errs.push(m); say('ERROR', m); };
   frame?.remove(); frame = document.createElement('iframe'); frame.width = W; frame.height = H; frame.allow = 'autoplay'; frame.srcdoc = html; box.append(frame);
   await until('the game to start', () => frame.contentWindow?.pf?.state, 25);
   w = frame.contentWindow; pf = w.pf; w.focus();
-  w.eval("import(new URL('./js/score.js', document.baseURI).href).then(m => window.__score = m.scoreState)");
+  w.eval("import(new URL('./js/score.js', document.baseURI).href).then(m => window.__score = m.scoreState);import(new URL('./js/sfx.js', document.baseURI).href).then(m => window.__sfx = m.sfxState).catch(() => {})");
 }
 async function until(what, f, sec = 20) { const t = performance.now(); while (performance.now() - t < sec * 1000) { let v; try { v = f(); } catch {} if (v) return v; await sleep(40); } say('TIMED OUT waiting for', what); return null; }
 const down = k => w.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 const up = k => w.dispatchEvent(new w.KeyboardEvent('keyup', { key: k, bubbles: true }));
 const tap = async k => { down(k); await sleep(60); up(k); await sleep(120); };
-const st = () => pf.state, snap = t => { const s = st(); say(t + ':', s.mode, s.mood, `speed ${s.speed}`, `x ${s.x} y ${s.y} z ${s.z}`, `${pf.fps} fps ${pf.calls} calls ${pf.tris} tris`, w.__score ? (z => `| music ${z.tune || '-'} ${z.level} at ${z.at}s${z.failed ? ' FAILED' : ''}`)(w.__score()) : '', w.meter ? 'loud ' + w.meter().join(' ') + ' dB' : ''); };
+const st = () => pf.state, snap = t => { const s = st(); say(t + ':', s.mode, s.mood, `speed ${s.speed}`, `x ${s.x} y ${s.y} z ${s.z}`, `${pf.fps} fps ${pf.calls} calls ${pf.tris} tris`, w.__score ? (z => `| music ${z.tune || '-'} ${z.level} at ${z.at}s${z.failed ? ' FAILED' : ''}`)(w.__score()) : '', w.meter ? 'loud ' + w.meter().join(' ') + ' dB' : '', w.__sfx ? JSON.stringify(w.__sfx()) : ''); };
 const words = id => w.document.getElementById(id), open = id => !words(id).hidden;
 const wide = () => w.document.documentElement.scrollWidth > w.innerWidth;
 const top = async () => { w.document.querySelector('[data-action="restart"]').click(); await sleep(400); }; // Run from the Low Pass
 const S = {
   async start() { snap('start'); },
+  async foot() { await top(); await tap('f'); await sleep(1500); await tap('f'); down('w'); for (let i = 0; i < 3; i++) { await sleep(1500); snap('walking'); } up('w'); },
   async wait() { for (let i = 0; i < 6; i++) { await sleep(3000); snap('listening'); } },
   async listen() { await top(); down('w'); for (let i = 0; i < 8; i++) { await sleep(2000); snap('driving'); } up('w'); await tap('Escape'); await sleep(3000); snap('paused'); await tap('Escape'); },
   async drive() {
@@ -76,6 +79,7 @@ const S = {
 };
 try {
   await load(); say(`${W}x${H}`, q.has('no3d') ? 'fake 3D' : 'real 3D', navigator.userAgent.replace(/.*(Chrom\S+).*/, '$1')); await sleep(1500);
+  if (q.has('sound')) { say('PRESS A KEY for sound'); await until('a real key', () => w.navigator.userActivation.hasBeenActive, 60); await sleep(500); }
   for (const s of (q.get('scene') || 'start').split(',')) { say('--', s); await S[s](); pf.setTimeScale(1); }
   const n = w.__n; say('frames', n, 'work per frame', (w.__ms / n).toFixed(1), 'ms without drawing');
   say('DONE. errors:', errs.length, 'game errors:', pf.errors, pf.errorList.join('; '), 'longest pause', pf.maxPauseMs, 'ms');

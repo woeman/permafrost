@@ -157,7 +157,7 @@ export function createHands(host, rand) {
   };
 
   // Fly through points [x, z, y]. The reindeer climb and bank by the game's own rules.
-  hands.fly = function* fly(pts, { burst = false, cues = [], until = null, ahead = 1.5, loop = false } = {}) {
+  hands.fly = function* fly(pts, { burst = false, cues = [], until = null, ahead = 1.5, slow = false } = {}) {
     const road = pts.near ? pts : line(pts);
     hands.route = road;
     let s = 0;
@@ -171,9 +171,10 @@ export function createHands(host, rand) {
       const dy = p.y - player.y;
       hands.stick(clamp(err * 1.55, -0.95, 0.95), Math.abs(dy) < 1.2 ? 0 : clamp(dy / 11, -1, 1));
       host.touch.burst = !!(typeof burst === 'function' ? burst(s) : burst);
+      touch.brake = !!(typeof slow === 'function' ? slow(s) : slow);
       yield;
     }
-    host.touch.burst = false;
+    host.touch.burst = false; touch.brake = false;
     hands.stick(0, 0);
   };
 

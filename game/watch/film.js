@@ -2,10 +2,11 @@
 // set() runs behind the curtain, play() is the playing. secs is how long play() takes, measured.
 
 import { PLACES, ROUTES, BUNKERS, runX, h, CLOUD_DECK } from '../js/land.js';
-import { WIND_RIVERS, sampleRiver } from '../js/wind.js';
+import { WIND_RIVERS, SKY_CLOUDS, sampleRiver } from '../js/wind.js';
 import { TOWN_CENTER, snapToRingGrid } from '../js/town.js';
 import { BUILD_COSTS } from '../content/things.js';
 import { line, curve } from './hands.js';
+import { quiet, PRINTS } from './film2.js';
 
 const TAU = Math.PI * 2;
 const run = line(ROUTES.longRun), west = line(ROUTES.westLoop), east = line(ROUTES.eastLoop), north = line(ROUTES.northSpur);
@@ -145,10 +146,12 @@ export const CHAPTERS = {
       yield* g.until(() => g.rules.currentMood === 'night', 14);
       yield* g.wait(1.6);
       lens.rest();
-      yield* hands.follow(from(west, stop + 4, stop + 250), { pace: 23, cues: [
-        [24, () => lens.pass({ side: -1, ahead: 32, off: 6, up: 1.1, fov: 40 })],
-        [110, () => lens.beside({ yaw: 2.2, dist: 11, up: 3.4, fov: 42, max: 6, swing: -1.1 })],
-        [205, () => lens.pass({ side: 1, ahead: 30, off: 5, up: 0.7, fov: 46 })],
+      const past = along(west, 222, 742);
+      yield* hands.follow(line([...curve([[player.x, player.z], [player.x + 9, player.z + 7], [B.x + 13, B.z + 1], [B.x + 7, B.z + 17], [B.x - 6, B.z + 38]], 5), ...from(west, past, west.length - 60).pts]), { pace: s => (s < 34 ? 13 : 23), cues: [
+        [14, () => lens.beside({ yaw: 2.2, dist: 11, up: 3.4, fov: 42, max: 6, swing: -1.1 })],
+        [96, () => lens.pass({ side: -1, ahead: 32, off: 6, up: 1.1, fov: 40 })],
+        [165, () => lens.beside({ yaw: 0.3, dist: 12, up: 1, fov: 40, max: 5, swing: 0.5, lead: 4 })],
+        [235, () => lens.pass({ side: 1, ahead: 30, off: 5, up: 0.7, fov: 46 })],
       ] });
     },
   },
@@ -178,7 +181,7 @@ export const CHAPTERS = {
         [58, () => lens.beside({ yaw: 1.2, dist: 6.5, up: 0.5, fov: 44, max: 6, swing: 0.9 })],
       ] });
       yield* g.use(4.4); g.strips.hideSpeech();
-      lens.paint({ secs: 7, fov: 34, eye: t => { const a = -2.2 + t * 0.035; const x = -520 + Math.sin(a) * 10, z = 395 + Math.cos(a) * 10; return [x, h(x, z) + 1.5, z]; }, look: () => [-514, 19.4, 390] });
+      lens.paint({ secs: 7, fov: 40, eye: t => { const x = -531 - t * 0.12, z = 401 - t * 0.25; return [x, h(x, z) + 1.7, z]; }, look: () => [-508, h(-508, 391) + 0.8, 391] });
       yield* g.wait(6.8);
     },
   },
@@ -201,7 +204,7 @@ export const CHAPTERS = {
   },
 
   build: {
-    title: 'Nine Roofs', secs: 100, after: 'dusk',
+    title: 'Nine Roofs', secs: 70, after: 'ridge',
     set(g) { g.place({ x: -196, z: 474, yaw: 1.35, weather: 'night' }); },
     *play(g) {
       const { lens, rules, world, held } = g, cur = world.town.cursor;
@@ -230,7 +233,7 @@ export const CHAPTERS = {
         yield* g.wait(0.35);
         g.give(BUILD_COSTS[i].cost);
         g.act();
-        yield* g.wait(i > 4 ? 1.6 : 1.25);
+        yield* g.wait(i > 4 ? 2.2 : 1.6);
       }
       if (cur.active) world.town.closeBuildMode();
       // Look back at it, and up the hill
@@ -283,27 +286,31 @@ export const CHAPTERS = {
     *play(g) {
       const { hands, lens, player, touch } = g;
       lens.turn({ yaw: 0.35, pitch: 0.06, zoom: 1.35, slow: 2.4 });
-      // Calm first: over the cloud shelf and under the south arch
-      yield* hands.fly(curve([[player.x, player.z, player.y], [-150, 250, 314], [-128, 300, 316], [-95, 345, 319], [-58, 396, 322], [-70, 450, 328]], 14), { cues: [
-        [60, () => lens.rest(2)],
-        [96, () => lens.beside({ yaw: 0.5, dist: 26, up: 3, fov: 44, max: 6, swing: -0.6, lead: 4 })],
+      // Calm first: over the shelf, and under the south arch
+      const arch = SKY_CLOUDS.find(c => c.id === 'archSouth'), arch2 = SKY_CLOUDS.find(c => c.id === 'archNorth');
+      yield* hands.fly(curve([[player.x, player.z, player.y], [-150, 250, 314], [-128, 300, 316], [arch.x, arch.z, 318], [-58, 396, 322], [-70, 450, 328]], 14), { slow: s => s > 20 && s < 190, cues: [
+        [40, () => lens.rest(2.4)],
+        [92, () => lens.paint({ secs: 7.5, fov: 48, eye: t => [arch.x + 34 - t * 0.8, 321 + t * 0.3, arch.z + 44], look: () => [player.x, player.y + 3, player.z] })],
       ] });
       // The settlement and the hill, down through the hole in the clouds
       lens.turn({ yaw: 0.6, pitch: 0.75, zoom: 1.5, slow: 2.4 });
-      yield* hands.fly(curve([[player.x, player.z, player.y], [-120, 500, 330], [-190, 520, 330], [-236, 460, 328]], 14));
+      yield* hands.fly(curve([[player.x, player.z, player.y], [-120, 500, 330], [-190, 520, 330], [-236, 460, 328]], 14), { slow: s => s > 30 });
       lens.turn({ yaw: 0.2, pitch: 0.02, zoom: 1.2, slow: 2 });
       // Into the first river
-      yield* ride(g, 'settlementLoop', 0.85, [[90, () => lens.beside({ yaw: 1.4, dist: 17, up: 1, fov: 46, max: 6.5, swing: 0.9 })], [420, () => lens.beside({ yaw: 0.25, dist: 22, up: 2, fov: 40, max: 6, swing: 0.5 })], [640, () => lens.turn({ yaw: -0.4, pitch: -0.05, zoom: 1 })]]);
+      yield* ride(g, 'settlementLoop', 0.9, [[90, () => lens.beside({ yaw: 1.4, dist: 17, up: 1, fov: 46, max: 6.5, swing: 0.9 })], [560, () => lens.beside({ yaw: 0.25, dist: 22, up: 2, fov: 40, max: 5, swing: 0.5 })]]);
       // Skim the eastern shelf and skip off the top of it
       lens.turn({ yaw: 0.5, pitch: -0.02, zoom: 1.25 });
-      yield* hands.fly(curve([[player.x, player.z, player.y], [-300, 430, 322], [-350, 480, 314], [-385, 540, 311], [-380, 600, 313]], 14), { cues: [[150, () => { touch.jump = true; hands.jumpFor = 0.3; }]] });
-      touch.jump = true; hands.jumpFor = 0.3;
-      lens.beside({ yaw: 1.7, dist: 20, up: -1, fov: 44, max: 5, swing: -0.5 });
-      yield* g.wait(2.6);
-      touch.jump = true; hands.jumpFor = 0.3;
-      yield* g.wait(1.8);
-      // The high current, past the anvils
-      yield* ride(g, 'highAnvil', 0.8, [[60, () => lens.turn({ yaw: 0.25, pitch: 0.1, zoom: 1.5 })], [330, () => lens.beside({ yaw: 2.7, dist: 15, up: 5, fov: 56, max: 7, swing: 0.8 })], [700, () => lens.beside({ yaw: -1.3, dist: 24, up: 2, fov: 38, max: 7, swing: -0.6 })], [980, () => lens.turn({ yaw: -0.3, pitch: 0.02, zoom: 1.1 })]]);
+      const skip = () => { touch.jump = true; hands.jumpFor = 0.3; };
+      yield* hands.fly(curve([[player.x, player.z, player.y], [-300, 430, 322], [-350, 480, 314], [-385, 540, 311], [-380, 600, 313]], 14), { slow: s => s > 60 && s < 120, cues: [[150, skip]] });
+      skip(); lens.beside({ yaw: 1.7, dist: 20, up: -1, fov: 44, max: 5, swing: -0.5 });
+      yield* g.wait(2.6); skip(); yield* g.wait(1.8);
+      // Out past the lake, and round the anvil
+      yield* ride(g, 'kettleSpiral', 0.8, [[60, () => lens.turn({ yaw: -0.5, pitch: 0.18, zoom: 1.7, slow: 2 })], [300, () => lens.beside({ yaw: 2.9, dist: 13, up: 3, fov: 62, max: 6, swing: 0.4 })], [620, () => lens.turn({ yaw: 0.4, pitch: -0.08, zoom: 1.2 })]]);
+      yield* ride(g, 'highAnvil', 0.75, [[60, () => lens.turn({ yaw: 0.25, pitch: 0.1, zoom: 1.5 })], [330, () => lens.beside({ yaw: 2.7, dist: 15, up: 5, fov: 56, max: 7, swing: 0.8 })], [760, () => lens.beside({ yaw: -1.3, dist: 24, up: 2, fov: 38, max: 6, swing: -0.6 })], [1080, () => lens.turn({ yaw: -0.3, pitch: 0.02, zoom: 1.1 })]]);
+      // Under the great north arch, slowly
+      lens.turn({ yaw: -0.2, pitch: -0.06, zoom: 1.4, slow: 2.4 });
+      const side = Math.hypot(player.x - arch2.x, player.z - (arch2.z - 90)) < Math.hypot(player.x - arch2.x, player.z - (arch2.z + 90)) ? -1 : 1;
+      yield* hands.fly(curve([[player.x, player.z, player.y], [player.x + Math.sin(player.yaw) * 40, player.z + Math.cos(player.yaw) * 40, player.y], [arch2.x + 24 * side, arch2.z + 92 * side, 324], [arch2.x, arch2.z, 321], [arch2.x - 22 * side, arch2.z - 70 * side, 326]], 12), { slow: () => Math.hypot(player.x - arch2.x, player.z - arch2.z) < 75, until: () => false, cues: [] });
       lens.rest(2);
     },
   },
@@ -315,13 +322,15 @@ export const CHAPTERS = {
       const { hands, lens, player, world } = g, C = CLOUD_DECK;
       lens.turn({ yaw: 0.12, pitch: -0.03, zoom: 1.4, slow: 2.4 });
       const ring = (a, r, y) => [C.cityX + Math.sin(a) * r, C.cityZ + Math.cos(a) * r, C.cityY + y];
-      yield* hands.fly(curve([[player.x, player.z, player.y], [-70, 470, 338], ring(-2.3, 92, 16), ring(-1.6, 78, 22), ring(-0.8, 74, 28), ring(0, 74, 30), ring(0.8, 76, 28), ring(1.6, 84, 22), ring(2.3, 96, 14), ring(2.9, 104, 9)], 14), { cues: [
-        [120, () => lens.turn({ yaw: 0.95, pitch: 0.02, zoom: 1.5, slow: 2.6 })],
-        [235, () => lens.paint({ secs: 6, fov: 42, eye: () => ring(0.1, 58, 34).map((v, i, a) => [a[0], a[2], a[1]][i]), look: () => [player.x * 0.7 + C.cityX * 0.3, player.y, player.z * 0.7 + C.cityZ * 0.3] })],
-        [330, () => lens.turn({ yaw: 1.2, pitch: -0.08, zoom: 1.7, slow: 2 })],
+      const eye = (a, r, y) => { const p = ring(a, r, y); return [p[0], p[2], p[1]]; };
+      yield* hands.fly(curve([[player.x, player.z, player.y], [-70, 460, 336], ring(-2.5, 100, 12), ring(-2.0, 74, 18), ring(-1.4, 60, 24), ring(-0.8, 55, 30), ring(-0.1, 55, 33), ring(0.6, 58, 32), ring(1.3, 66, 26), ring(2.0, 84, 18), ring(2.6, 100, 10)], 12), { slow: s => s > 90 && s < 420, cues: [
+        [70, () => lens.turn({ yaw: 0.55, pitch: 0, zoom: 1.6, slow: 2.6 })],
+        [150, () => lens.paint({ secs: 7, fov: 46, eye: t => eye(-1.9 + t * 0.02, 26, 9), look: () => [player.x, player.y + 1, player.z] })],
+        [232, () => lens.paint({ secs: 8, fov: 40, eye: t => eye(0.25 - t * 0.035, 88, 25 + t * 0.8), look: () => [player.x * 0.45 + C.cityX * 0.55, C.cityY + 24, player.z * 0.45 + C.cityZ * 0.55] })],
+        [330, () => lens.turn({ yaw: 1.15, pitch: -0.06, zoom: 1.7, slow: 2 })],
         [430, () => lens.turn({ yaw: 0.4, pitch: 0, zoom: 1.2, slow: 2 })],
       ] });
-      yield* hands.fly(curve([[player.x, player.z, player.y], [20, C.cityZ - 78, C.cityY + 7], [0, C.cityZ - 50, C.cityY + 5], [0, C.cityZ - 30, C.cityY + 4]], 8), { until: () => Math.hypot(player.x - C.cityX, player.z - C.cityZ) < 46 });
+      yield* hands.fly(curve([[player.x, player.z, player.y], [38, C.cityZ - 104, C.cityY + 8], [6, C.cityZ - 78, C.cityY + 6], [0, C.cityZ - 50, C.cityY + 5], [0, C.cityZ - 30, C.cityY + 4]], 8), { slow: true, until: () => Math.hypot(player.x - C.cityX, player.z - C.cityZ) < 45 });
       g.act();                                                   // land
       lens.snap({ yaw: 0.5, pitch: -0.02, zoom: 1.5 });
       yield* step(g, 5, { yaw: -0.2, pitch: -0.34, zoom: 1.7, slow: 4 }); // look up at him
@@ -371,9 +380,16 @@ export const CHAPTERS = {
       const { hands, lens, player } = g;
       lens.turn({ yaw: 0.2, pitch: -0.12, zoom: 1.5, slow: 2.5 });
       yield* hands.fly(curve([[player.x, player.z, player.y], [170, 380, 332], [150, 450, 336], [115, 540, 334], [90, 600, 334]], 14), { cues: [[110, () => lens.beside({ yaw: 0.4, dist: 22, up: -1.5, fov: 48, max: 6.5, swing: 0.7, lead: 3 })]] });
+      yield* ride(g, 'highAnvil', 0.6, [[80, () => lens.paint({ secs: 6, fov: 52, eye: () => [player.x + 34, player.y - 9, player.z - 20], look: () => [player.x, player.y + 6, player.z] })], [430, () => lens.turn({ yaw: 0.5, pitch: -0.16, zoom: 1.8, slow: 2.4 })]]);
       yield* ride(g, 'northArch', 0.9, [[70, () => lens.turn({ yaw: 0.3, pitch: -0.1, zoom: 1.3 })], [260, () => lens.beside({ yaw: 1.5, dist: 20, up: -2, fov: 46, max: 7, swing: 0.6 })], [560, () => lens.turn({ yaw: -0.5, pitch: -0.08, zoom: 1.6 })], [760, () => lens.beside({ yaw: 2.9, dist: 14, up: 1, fov: 60, max: 7, swing: -0.9 })]]);
       lens.turn({ yaw: 0.7, pitch: -0.05, zoom: 1.7, slow: 2.4 });
       yield* ride(g, 'cityReturn', 0.7, [[200, () => lens.beside({ yaw: -0.5, dist: 30, up: -3, fov: 44, max: 8, swing: -0.6 })], [540, () => lens.turn({ yaw: 0, pitch: -0.14, zoom: 1.4 })]]);
+      // Hang there a while, with the city against the gold
+      const C = CLOUD_DECK;
+      yield* hands.fly(curve([[player.x, player.z, player.y], [player.x + Math.sin(player.yaw) * 60, player.z + Math.cos(player.yaw) * 60, player.y], [-60, 470, 338], [-130, 420, 340], [-190, 340, 336]], 14), { slow: s => s > 60, cues: [
+        [70, () => lens.paint({ secs: 11, fov: 38, eye: t => [-150 + t * 1.5, 322 + t * 0.5, 330], look: () => [C.cityX * 0.6 + player.x * 0.4, C.cityY + 14, C.cityZ * 0.6 + player.z * 0.4] })],
+      ] });
+      yield* g.wait(1);
     },
   },
 
@@ -384,7 +400,7 @@ export const CHAPTERS = {
       const { hands, lens, player } = g, T = TOWN_CENTER;
       lens.turn({ yaw: 0.2, pitch: 0.2, zoom: 1.3, slow: 2 });
       let dark = false;
-      const down = curve([[player.x, player.z, player.y], [-170, 300, 280], [-290, 330, 210], [-330, 430, 150], [-280, 520, 105], [-170, 560, 78], [-90, 490, 56], [-100, 400, 40], [-190, 388, 30]], 14);
+      const down = curve([[player.x, player.z, player.y], [player.x + Math.sin(player.yaw) * 90, player.z + Math.cos(player.yaw) * 90, 318], [-170, 300, 280], [-290, 330, 210], [-330, 430, 150], [-280, 520, 105], [-170, 560, 78], [-90, 490, 56], [-100, 400, 40], [-190, 388, 30]], 14);
       yield* hands.fly(down, { until: () => { if (!dark && player.y < 104) { dark = true; g.weather('night'); } return false; }, cues: [
         [150, () => lens.beside({ yaw: 0.8, dist: 18, up: 3, fov: 48, max: 6, swing: 0.8 })],
         [380, () => lens.turn({ yaw: 0.5, pitch: 0.4, zoom: 1.5, slow: 2 })],
@@ -434,8 +450,15 @@ function* ride(g, id, turns, cues = []) {
   yield* hands.fly(river(id, best + 0.03, turns), { ahead: 0.9, cues });
 }
 
+Object.assign(CHAPTERS, quiet({ climb, ride }));
+for (const p of PRINTS) CHAPTERS[p.id] = p;
+
 export const STYLES = {
-  long: { title: 'The Long Way Up', chapters: ['pass', 'woods', 'row', 'lake', 'dusk', 'build', 'storm', 'launch', 'sky', 'city', 'hall', 'gold', 'home'] },
+  // The marathon: a day, a night, and the sky
+  long: { title: 'The Long Way Up', chapters: ['pass', 'woods', 'slopes', 'row', 'lake', 'dusk', 'ridge', 'build', 'storm', 'launch', 'sky', 'city', 'hall', 'gold', 'home'] },
+  fast: { title: 'Flat Out', chapters: ['dash', 'vault', 'rapids', 'plunge'] },
+  quiet: { title: 'Quiet Feet', chapters: ['slopes', 'finds', 'lake', 'ridge'] },
+  prints: { title: 'The Picture Book', chapters: PRINTS.map(p => p.id) },
 };
 
 export function pickStyle(id, rand) {

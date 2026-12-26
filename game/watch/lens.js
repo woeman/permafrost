@@ -3,6 +3,7 @@
 
 import { clamp, mix } from '../../art-direction/js/kit.js';
 import { h } from '../js/land.js';
+import { cloudSurfaceAt } from '../js/wind.js';
 
 const smooth01 = u => { const v = clamp(u, 0, 1); return v * v * (3 - 2 * v); };
 
@@ -97,6 +98,7 @@ export function createLens(host, hands) {
         shot.blocked = clear(e[0], e[1], e[2], player.x, player.y + 1.2, player.z) ? 0 : (shot.blocked || 0) + dt;
         if (shot.blocked > (fast ? 0 : 0.3)) { shot = null; return; }
       }
+      if (shot.mind && player.y > 200 && cloudSurfaceAt(e[0], e[1], e[2]).insideCloud) { shot = null; return; }
       shot.first = false;
       shot.t += dt;
       if (shot.t > shot.max || shot.done?.()) shot = null;

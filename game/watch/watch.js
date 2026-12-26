@@ -12,7 +12,7 @@ const DT = 1 / 60;
 
 const CSS = `
 #strip-errand, #strip-time, #strip-action, #strip-level, #strip-build, #touch-ui, #speech-hint, #gather-hint { display: none !important; }
-#strip-speech { bottom: 6vh; width: auto; max-width: min(60vw, 900px); padding: 1.3vh 1.6vw; pointer-events: none; }
+#strip-speech { bottom: 3.6vh; width: max-content; max-width: 74vw; padding: 1.3vh 1.6vw; pointer-events: none; }
 #speech-name { font-size: clamp(17px, 1.25vw, 26px); color: var(--deep); }
 #speech-text { font-size: clamp(18px, 1.55vw, 32px); font-family: "IM Fell English", Georgia, serif; line-height: 1.25; }
 #strip-gather { bottom: 7vh; pointer-events: none; }
@@ -113,6 +113,15 @@ export function createWatch(host) {
     for (let t = 0; t < secs; t += DT) { const u = t / secs; roll = u * u * (3 - 2 * u); yield; }
     roll = 1; covered = false;
   }
+
+  // A cut to another place inside a chapter
+  g.cut = function* cut(fn) {
+    yield* close();
+    fn();
+    for (let i = 0; i < 20; i++) yield;
+    strips.hideSpeech();
+    yield* open();
+  };
 
   const style = pickStyle(WATCH.style, rand);
   const wanted = WATCH.chapter ? WATCH.chapter.split(',').filter(id => CHAPTERS[id]) : [];

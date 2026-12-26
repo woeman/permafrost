@@ -21,8 +21,8 @@ export function loopMix({ player, world, rules, launch = null, paused = false, c
   }
   const slide = player.grounded && v > 1.2 && player.mode !== 'foot' && player.mode !== 'terrace' ? clamp(v / 28) : 0;
   if (slide) {
-    if (player.mode === 'sleigh') mix['huskies-run'] = [0.18 + 0.42 * clamp((v - 1.2) / 16), 0.62 + clamp(v / 40) * 0.5];
-    mix.runners = [slide * (player.mode === 'skis' ? 0.42 : 0.5), (player.mode === 'skis' ? 1.08 : 0.88) + slide * 0.2];
+    if (player.mode === 'sleigh') mix['huskies-run'] = [0.14 + 0.32 * clamp((v - 1.2) / 16), 0.62 + clamp(v / 40) * 0.5];
+    mix.runners = [slide * (player.mode === 'skis' ? 0.36 : 0.38), (player.mode === 'skis' ? 1.08 : 0.88) + slide * 0.2];
   }
   const storm = rules?.currentMood === 'storm';
   mix['valley-air'] = [(storm ? 1 : 0.6) * (1 - slide * 0.6), storm ? 1.12 : 1];

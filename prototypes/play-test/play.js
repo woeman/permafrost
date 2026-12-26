@@ -28,7 +28,7 @@ const wide = () => w.document.documentElement.scrollWidth > w.innerWidth;
 const top = async () => { w.document.querySelector('[data-action="restart"]').click(); await sleep(400); }; // Run from the Low Pass
 const S = {
   async start() { snap('start'); },
-  async foot() { await top(); await tap('f'); await sleep(1500); await tap('f'); down('w'); for (let i = 0; i < 3; i++) { await sleep(1500); snap('walking'); } up('w'); },
+  async foot() { await top(); await tap('f'); down('w'); await until('room to park', () => st().speed > 5, 8); await sleep(2500); up('w'); snap('skiing'); down('s'); await until('slow', () => st().speed < 3, 8); up('s'); await tap('f'); down('w'); for (let i = 0; i < 4; i++) { await sleep(1500); snap('walking'); } up('w'); },
   async wait() { for (let i = 0; i < 6; i++) { await sleep(3000); snap('listening'); } },
   async listen() { await top(); down('w'); for (let i = 0; i < 8; i++) { await sleep(2000); snap('driving'); } up('w'); await tap('Escape'); await sleep(3000); snap('paused'); await tap('Escape'); },
   async drive() {

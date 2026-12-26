@@ -5,8 +5,17 @@ Original music for Permafrost, made in [Cadence](https://github.com/woeman/caden
 | File in `music/` | Meter | Where it plays |
 |---|---|---|
 | `the-low-pass.mp3` | 4/4 | The sleigh run |
+| `six-dogs-one-road.mp3` | 7/8 | The sleigh run |
+| `slipstream.mp3` | 4/4, drum and bass | The sleigh run at night, and above the clouds |
 | `kettle-lake.mp3` | 5/4 | On foot, on skis and by your fire |
+| `paper-snow.mp3` | 9/8, with flute | On foot and on skis by day |
+| `the-harp-under-the-ice.mp3` | 6/4, harp | On foot, on skis and at home after dark |
+| `every-lamp-you-light.mp3` | 4/4 | At home after dark |
+| `last-of-the-light.mp3` | 3/4 | As the light goes |
+| `eleven-below.mp3` | 11/8 | Storms |
 | `above-the-weather.mp3` | 7/4 | Above the clouds |
+| `the-good-chairs.mp3` | 4/4 | Inside the bunkers |
+| `tea-at-the-window.mp3` | 5/4 | The hall |
 
 They're MP3s at 128 kbps, about -18 LUFS, and each plays once to its own ending. `game/js/score.js` decides which one plays when.
 
@@ -30,5 +39,6 @@ The synths are played by code. The other instruments come from these free librar
 
 - Rhodes: [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d) by Jeffrey Learman, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Wurlitzer: [Greg Sullivan's E-Pianos](https://github.com/sfzinstruments/GregSullivan.E-Pianos), mapped by kinwie, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
-- Bell tine piano, kalimba and some percussion: GeneralUser GS by S. Christian Collins, free to use.
-- Drums, vibraphone, harp, strings and hand percussion: Karoryfer Lecolds, Versilian Studios (VCSL, VSCO 2, Virtuosity Drums) and Cabelin_Brabo (a teacup), all CC0.
+- Hushed grand piano: [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- Bell tine piano, nylon guitar, celesta, choir, soft strings, kalimba and some percussion: GeneralUser GS by S. Christian Collins, free to use.
+- Drums, vibraphone, harp, flute, clarinet, archtop guitar, strings and hand percussion: Karoryfer Lecolds, Versilian Studios (VCSL, VSCO 2, Virtuosity Drums) and Cabelin_Brabo (a teacup), all CC0.

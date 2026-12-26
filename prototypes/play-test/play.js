@@ -10,7 +10,7 @@ async function load() {
   const base = new URL('../../game/', location.href).href;
   let html = await (await fetch(base + 'index.html')).text();
   // ?next tries the new sound files in prototypes/next in place of the game's own, before they go in
-  const at = d => new URL(d, location.href).href, map = q.has('next') ? `<script type="importmap">{"imports":{"${at('../../game/js/score.js')}":"${at('../next/score.js')}","${at('../../game/js/sfx.js')}":"${at('../next/sfx.js')}"}}<\/script>` : '';
+  const at = d => new URL(d, location.href).href, map = q.has('next') ? `<script type="importmap">{"imports":{"${at('../../game/js/score.js')}":"${at('../next/score.js')}"}}<\/script>` : '';
   html = html.replace('<head>', `<head><base href="${base}">${map}<script>onerror=(m,s,l)=>{parent.__err(m+' '+s+':'+l)};onunhandledrejection=e=>parent.__err('promise '+(e.reason&&e.reason.message||e.reason));{const G=self.WebGL2RenderingContext&&WebGL2RenderingContext.prototype;if(G)for(const k of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','blitFramebuffer','clear']){const f=G[k];G[k]=function(...a){if(!parent.__skip)return f.apply(this,a)}}}{const r=requestAnimationFrame;self.__n=0;self.__ms=0;requestAnimationFrame=f=>r(t=>{const a=performance.now();f(t);self.__ms+=performance.now()-a;self.__n++})}{const c=console.error;console.error=(...a)=>{parent.__err(a.join(' ').slice(0,300));c(...a)}}<\/script>${q.has('no3d') ? `<script src="${new URL('./no3d.js', location.href).href}"><\/script>` : ''}`);
   window.__err = m => { if (/ANGLE_instanced_arrays/.test(m)) return; if (errs.length < 12) errs.push(m); say('ERROR', m); };
   frame?.remove(); frame = document.createElement('iframe'); frame.width = W; frame.height = H; frame.allow = 'autoplay'; frame.srcdoc = html; box.append(frame);
@@ -28,7 +28,7 @@ const wide = () => w.document.documentElement.scrollWidth > w.innerWidth;
 const top = async () => { w.document.querySelector('[data-action="restart"]').click(); await sleep(400); }; // Run from the Low Pass
 const S = {
   async start() { snap('start'); },
-  async foot() { await top(); await tap('f'); await sleep(1500); await tap('f'); down('w'); for (let i = 0; i < 3; i++) { await sleep(1500); snap('walking'); } up('w'); },
+  async foot() { await top(); await tap('f'); down('w'); await until('room to park', () => st().speed > 5, 8); await sleep(2500); up('w'); snap('skiing'); down('s'); await until('slow', () => st().speed < 3, 8); up('s'); await tap('f'); down('w'); for (let i = 0; i < 4; i++) { await sleep(1500); snap('walking'); } up('w'); },
   async wait() { for (let i = 0; i < 6; i++) { await sleep(3000); snap('listening'); } },
   async listen() { await top(); down('w'); for (let i = 0; i < 8; i++) { await sleep(2000); snap('driving'); } up('w'); await tap('Escape'); await sleep(3000); snap('paused'); await tap('Escape'); },
   async drive() {
@@ -75,6 +75,12 @@ const S = {
   async town() { pf.go('settlement'); await sleep(2500); snap('settlement'); },
   async sky() { pf.go('skyCity'); await sleep(2500); snap('sky city'); },
   async hall() { pf.enterSantaHall(); await sleep(3000); snap("Santa's hall"); },
+  async files() { // every tune: is it there, does it decode, how long and how loud
+    const m = await w.eval("import(new URL('./js/score.js', document.baseURI).href)"), ids = [...new Set(m.TUNES.map(t => t.id))], c = new w.OfflineAudioContext(2, 44100, 44100);
+    say(ids.length, 'tunes'); for (const id of ids) try { const t = performance.now(), b = await (await fetch(new URL('../../assets/audio/music/' + id + '.mp3', location.href))).arrayBuffer(), mb = b.byteLength / 1e6, a = await c.decodeAudioData(b); let k = 0; for (const v of a.getChannelData(0)) k = Math.max(k, Math.abs(v)); say(id, a.duration.toFixed(1) + ' s', mb.toFixed(2) + ' MB', 'peak ' + k.toFixed(2), Math.round(performance.now() - t) + ' ms'); } catch (e) { say('BROKEN', id, e.message); }
+  },
+  async bunker() { pf.enterBunker(q.get('id') || 'pat'); await sleep(9000); snap('bunker ' + st().insideBunker); },
+  async indoors() { await sleep(9000); snap('indoors'); },
   async land() { pf.fly({ x: 0, y: 60, z: 300 }); pf.setTimeScale(3); await sleep(1500); await tap('e'); await until('landing', () => st().mode !== 'flying', 25); snap('landed'); await sleep(2500); snap('later'); },
 };
 try {
@@ -85,3 +91,4 @@ try {
   say('DONE. errors:', errs.length, 'game errors:', pf.errors, pf.errorList.join('; '), 'longest pause', pf.maxPauseMs, 'ms');
   window.__skip = false; const m = w.__n; await until('a picture', () => w.__n > m + 2, 60); say('drawn');
 } catch (e) { say('TEST BROKE', e.message, e.stack?.split('\n')[1]); }
+

@@ -1132,5 +1132,5 @@ requestAnimationFrame(tick);
 
 // the readout: what the music is doing, and any error
 setInterval(() => {
-  document.getElementById('score-readout').textContent = JSON.stringify(scoreState()) + ' ' + player.mode + ' ' + rules.currentMood + ' fps ' + Math.round(1000 / Math.max(1, avgMs)) + ' errors ' + errors.length + ' ' + (errors[0] || '');
+  document.getElementById('score-readout').textContent = JSON.stringify(scoreState()) + ' dB ' + (window.meter?.() || '') + ' ' + player.mode + ' ' + rules.currentMood + ' fps ' + Math.round(1000 / Math.max(1, avgMs)) + ' errors ' + errors.length + ' ' + (errors[0] || '');
 }, 500);

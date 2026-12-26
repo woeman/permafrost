@@ -16,5 +16,5 @@ The synths are played by code. The other instruments come from these free librar
 
 - Rhodes: [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d) by Jeffrey Learman, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - Wurlitzer: [Greg Sullivan's E-Pianos](https://github.com/sfzinstruments/GregSullivan.E-Pianos), mapped by kinwie, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
-- Bell tine piano, fretless bass, kalimba and some percussion: GeneralUser GS by S. Christian Collins, free to use.
-- Basses, drums, vibraphone, harp, strings and hand percussion: Karoryfer Lecolds, Versilian Studios (VCSL, VSCO 2, Virtuosity Drums) and Cabelin_Brabo (a teacup), all CC0.
+- Bell tine piano, kalimba and some percussion: GeneralUser GS by S. Christian Collins, free to use.
+- Drums, vibraphone, harp, strings and hand percussion: Karoryfer Lecolds, Versilian Studios (VCSL, VSCO 2, Virtuosity Drums) and Cabelin_Brabo (a teacup), all CC0.

@@ -2,30 +2,38 @@
 
 import { THREE, clamp } from '../../art-direction/js/kit.js';
 import { Painter, setup } from '../../art-direction/js/styles.js';
-import { PLACES, h, runX, VALLEY, CLOUD_DECK } from './land.js';
-import { createSleighState, stepPlayer, swapMode, mountSleigh, callDogs, resetRun, startFlying, landFromFlight, DT } from './travel.js';
+import { PLACES, h, runX, VALLEY, CLOUD_DECK, buildSolidObstacles } from './land.js';
+import {
+  createSleighState, stepPlayer, swapMode, mountSleigh, callDogs, resetRun,
+  startFlying, landFromFlight, restorePlayerFromSave, DT,
+} from './travel.js';
 import { createCameraState, updateCamera } from './camera.js';
+import { createLaunchState, stepLaunch, resetLaunch, computeLaunchCamera } from './launch.js';
 import { createAutoState, startAutoTour, buildPlaceRoute, stepAuto } from './auto.js';
 import { createWorld } from './world.js';
 import { createStrips } from './strips.js';
 import {
   createRulesState, cyclePrintMode, currentPrintMode, cycleTextSize, currentTextSize,
   advanceClock, revealMap,
-  performGather, interactNeighbour, recordTravelProgress, eatItem,
+  performGather, interactNeighbour, executeNeighbourTrade, recordTravelProgress, eatItem, dropItem,
   tradeLevel, addNoticing, packUsed, packCapacity,
   placeSettlementBuilding, nextBuildStep, townLitLamps, campLitLamps, addItem,
   nextResidentErrand, errandStatus, acceptErrand, declineErrand, canCompleteErrand, completeErrand,
   interactWorker, noticingLevel,
 } from './rules.js';
 import { RESIDENTS } from '../content/residents.js';
-import { HALL_TOUR, HALL_SPEEDS, HALL_LANDMARKS, SANTA_CAMP_REPLIES, MAILBOX_CARD, santaMemoryLine } from '../content/talk.js';
+import {
+  HALL_TOUR, HALL_SPEEDS, HALL_LANDMARKS, SANTA_CAMP_REPLIES, MAILBOX_CARD,
+  NEIGHBOUR_TALK_RADIUS, santaMemoryLine,
+} from '../content/talk.js';
 import { TOWN_CENTER } from './town.js';
 import { PROPOSALS, OPEN } from './open.js';
 import { loadSave, writeSave } from './save.js';
 import {
   unlockAudio, setMuted, updateSoundscape,
-  playLowBell, playCityBell, playBark, playStrike, playHammer,
+  playLowBell, playCityBell, playBreakBell, playBark, playStrike, playHammer, playLandingThud,
 } from './sound.js';
+import { updateScore } from './score.js';
 
 const canvas = document.getElementById('game-canvas');
 const isPhone = () => window.innerWidth < 700;
@@ -55,11 +63,19 @@ setMuted(rules.soundOn === false);
 
 const world = createWorld(isPhone());
 world.town.syncFromRules(rules);
+let worldObstacles = buildSolidObstacles(rules.settlement.buildings);
 const player = createSleighState(4);
+if (loaded.playerPos) {
+  restorePlayerFromSave(player, loaded.playerPos, worldObstacles);
+  world.prewarmAround(player.x, player.z);
+}
 const camState = createCameraState();
+const launch = createLaunchState();
+launch.launchCount = rules.launchCount || 0;
 const auto = createAutoState();
 const strips = createStrips();
 strips.applyTextScale(rules);
+let holdFHintTimer = 0;
 
 revealMap(rules, player.x, player.z, 205);
 if (rules.currentMood && rules.currentMood !== 'day') world.applyMood(rules.currentMood);
@@ -177,6 +193,18 @@ function askSantaAboutCamp() {
 }
 
 function handleActionKey() {
+  if (strips.hasTradeOffer()) {
+    const pending = strips.clearTradeOffer();
+    const res = executeNeighbourTrade(rules, pending.neighbour);
+    if (res.ok) {
+      playStrike(true);
+      strips.showSpeech(pending.neighbour.name, res.line, 5.2, pending.neighbour);
+      persist();
+    } else {
+      strips.hideSpeech();
+    }
+    return;
+  }
   if (strips.hasErrandOffer()) {
     const offer = strips.clearErrandOffer();
     acceptErrand(rules, offer.errand.id);
@@ -254,6 +282,7 @@ function handleActionKey() {
       return;
     }
     world.town.addBuiltVisual(res.building, false);
+    worldObstacles = buildSolidObstacles(rules.settlement.buildings);
     playStrike(true);
     flushLevelUps();
     persist();
@@ -318,14 +347,7 @@ function handleActionKey() {
     return;
   }
 
-  const npc = world.people.nearest(player, 7.5);
-  if (npc && player.speed < 6.0) {
-    const reply = interactNeighbour(rules, npc);
-    strips.showSpeech(npc.name, reply.line, 5.5, npc);
-    persist();
-    return;
-  }
-
+  // Part 1: Work comes first! At a stump, kettle, or carving block, E always does the work.
   const station = strips.findNearbyStation(player);
   if (station && player.speed < 6.5) {
     if (station.kind === 'cooking' && (rules.pack.char || 0) < 1) {
@@ -337,6 +359,18 @@ function handleActionKey() {
       return;
     }
     strips.startGather(station.kind, tradeLevel(rules, station.kind));
+    return;
+  }
+
+  const npc = world.people.nearest(player, NEIGHBOUR_TALK_RADIUS);
+  if (npc && player.speed < 6.0) {
+    const reply = interactNeighbour(rules, npc);
+    if (reply.kind === 'offer') {
+      strips.showTradeOffer(npc, reply);
+    } else {
+      strips.showSpeech(npc.name, reply.line, 5.5, npc);
+    }
+    persist();
     return;
   }
 
@@ -369,7 +403,10 @@ function bindKeyboard() {
 
     if (k === 'escape') {
       e.preventDefault();
-      if (strips.hasErrandOffer()) {
+      if (strips.hasTradeOffer()) {
+        strips.clearTradeOffer();
+        strips.hideSpeech();
+      } else if (strips.hasErrandOffer()) {
         const offer = strips.clearErrandOffer();
         declineErrand(rules, offer.errand.id);
         persist();
@@ -415,13 +452,26 @@ function bindKeyboard() {
     if (strips.isPackOpen()) {
       if (k === 'w' || k === 'arrowup') { e.preventDefault(); strips.movePack(-1, rules); }
       else if (k === 's' || k === 'arrowdown') { e.preventDefault(); strips.movePack(1, rules); }
-      else if (k === 'e' || k === 'enter' || k === ' ') {
+      else if (k === 'x' || k === 'backspace') {
+        e.preventDefault();
+        const id = strips.selectedPackItem(rules);
+        if (id && dropItem(rules, id, 1) > 0) {
+          playStrike(false);
+          persist();
+          strips.setPackOpen(true, rules);
+        }
+      } else if (k === 'e' || k === 'enter' || k === ' ') {
         e.preventDefault();
         const id = strips.selectedPackItem(rules);
         if (id && eatItem(rules, id)) {
           strips.setPackOpen(false);
           strips.showSpeech('Hot Broth', 'Warmth settles in your gloves and the dogs perk up.', 2.8);
           persist();
+        } else if (id && dropItem(rules, id, 1) > 0) {
+          // Non-edible items can always be put down cleanly with E so the pack can never lock you out!
+          playStrike(false);
+          persist();
+          strips.setPackOpen(true, rules);
         }
       }
       return;
@@ -466,21 +516,14 @@ function bindKeyboard() {
     }
     if (k === 'r') {
       e.preventDefault();
-      if (world.town.cursor.active) {
-        world.town.rotateCursor();
-        return;
-      }
-      auto.active = false;
-      resetRun(player);
-      world.prewarmAround(player.x, player.z);
-      camState.initialized = false;
-      strips.hideSpeech();
+      // Part 1: R only turns a building. Long Run restarts from the pause menu only.
+      if (world.town.cursor.active) world.town.rotateCursor();
       return;
     }
-    if (k === 'f' && !strips.isMapOpen() && !strips.isPackOpen()) {
+    if (k === 'f' && !strips.isMapOpen() && !strips.isPackOpen() && !strips.isMenuOpen() && !strips.isSettingsOpen()) {
       e.preventDefault();
-      auto.active = false;
-      swapMode(player);
+      // Part 4: Track F hold cleanly; tap (<0.25 s) swaps sleigh/skis on release, hold starts the launch!
+      held.add('f');
       return;
     }
     if (k === 'c' && !strips.isMapOpen() && !strips.isPackOpen()) {
@@ -670,7 +713,9 @@ let lastNow = performance.now();
 let acc = 0, noticeTick = 0, townSoundTick = 0, shiftBellTick = 0;
 let lastFlightZone = 'ground';
 let lastBarkTimer = 0;
+let lastLandingBurst = 0;
 let timeScale = 1;
+let launchFreeze = false;
 
 function readPlayerInput() {
   const throttle = (held.has('w') || held.has('arrowup') ? 1 : 0)
@@ -682,7 +727,9 @@ function readPlayerInput() {
   const input = {
     throttle: clamp(throttle, -1, 1),
     steer: clamp(steer, -1, 1),
-    brake: held.has(' ') || touch.brake,
+    // Part 2: Space jumps on sleigh, skis, and foot; Space still brakes while flying; S brakes on sleigh!
+    jump: held.has(' ') || touch.jump,
+    brake: (player.mode === 'flying' && held.has(' ')) || touch.brake,
     burst: held.has('shift') || touch.burst,
     pat: patPressed,
   };
@@ -726,7 +773,7 @@ requestAnimationFrame(tick);
 
   const dt = Math.min(0.05, gap / 1000);
   const simDt = Math.min(0.25, dt * timeScale);
-  const paused = strips.isMenuOpen() || strips.isSettingsOpen() || strips.isMapOpen() || strips.isPackOpen();
+  const paused = launchFreeze || strips.isMenuOpen() || strips.isSettingsOpen() || strips.isMapOpen() || strips.isPackOpen();
 
   if (!paused) {
     acc += simDt;
@@ -780,7 +827,40 @@ requestAnimationFrame(tick);
         inp = readPlayerInput();
       }
 
-      stepPlayer(player, inp, world.trees, DT);
+      const launchAllowed = !world.inSantaHall && !world.activeBunker && !world.town.cursor.active
+        && !strips.isGathering() && !auto.active && player.mode !== 'flying' && player.mode !== 'terrace';
+      const launchRes = stepLaunch(launch, player, {
+        fDown: held.has('f') || touch.holdF,
+        allowed: launchAllowed,
+        steerIn: (held.has('a') || held.has('arrowleft') ? 1 : 0) - (held.has('d') || held.has('arrowright') ? 1 : 0) + touch.steer,
+        trees: world.trees,
+        obstacles: worldObstacles,
+        dt: DT,
+      });
+      if (launchRes.swapNow) {
+        auto.active = false;
+        swapMode(player);
+      }
+      if (launchRes.bellNow) {
+        playBreakBell();
+      }
+      if (launchRes.launchNow) {
+        rules.launchCount = launch.launchCount;
+        rules.sawHoldFHint = true;
+        persist();
+      }
+      // Show the one-time "Hold F" hint briefly between 4..9 s on a brand-new save, then mark seen forever!
+      if (!rules.sawHoldFHint && player.mode === 'sleigh' && !auto.active && player.runTime > 4.0) {
+        holdFHintTimer += DT;
+        if (holdFHintTimer > 5.0) { rules.sawHoldFHint = true; persist(); }
+      }
+
+      if (launchRes.active) {
+        inp = launchRes.autoInput;
+        if (!launchRes.inBreakAir) stepPlayer(player, inp, world.trees, DT, worldObstacles);
+      } else {
+        stepPlayer(player, inp, world.trees, DT, worldObstacles);
+      }
 
       const dMove = Math.max(0, player.distance - prevDist);
       const justJumped = player.jumpsCleared > prevJumps;
@@ -814,7 +894,8 @@ requestAnimationFrame(tick);
             switchMood('storm');
           } else if (zone === 'clouds') {
             rules.currentMood = 'day';
-            switchMood('day');
+            // Part 7: hard crisp cut from the dark of the storm into silence, sunlight, and gold!
+            switchMood('day', true);
             playCityBell(0.9);
           } else if (zone === 'ground' && rules.currentMood === 'storm' && !rules.weatherOverride) {
             rules.currentMood = 'day';
@@ -846,6 +927,10 @@ requestAnimationFrame(tick);
       playBark(0.96 + (frameCount % 3) * 0.06);
     }
     lastBarkTimer = player.barkTimer;
+    if (player.landingBurst > lastLandingBurst + 0.25 && player.grounded) {
+      playLandingThud(player.landingClean > 0.5);
+    }
+    lastLandingBurst = player.landingBurst;
 
     flushLevelUps();
     if (frameCount % 12 === 0) revealMap(rules, player.x, player.z, 205);
@@ -866,6 +951,8 @@ requestAnimationFrame(tick);
       if (world.town.hasWorkshop()) playHammer();
     }
   }
+
+  updateScore({ player, world, rules, launch, paused, dt, cloudTop: CLOUD_DECK.topY, home: TOWN_CENTER });
 
   // Update full procedural Web Audio soundscape (runners, wind, husky panting, low choir -> machinery)
   const dCamp = Math.hypot(player.x - PLACES.camp.x, player.z - PLACES.camp.z);
@@ -889,10 +976,12 @@ requestAnimationFrame(tick);
     nearCamp,
     nearSkyCity,
     machineryReveal,
+    launch,
+    inRiver: player.riverBlend || 0,
     dt,
   });
 
-  const nearNeighbour = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearest(player, 7.5);
+  const nearNeighbour = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearest(player, NEIGHBOUR_TALK_RADIUS);
   const nearWorker = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.people.nearestWorker(player, 7.5);
   const nearBunker = (world.activeBunker || world.inSantaHall || player.mode === 'flying' || player.mode === 'terrace') ? null : world.nearestBunker(player, 13.5);
   const nearReindeer = !world.activeBunker && !world.inSantaHall && (rules.reindeerArrived || rules.gateUnlocked)
@@ -908,10 +997,17 @@ requestAnimationFrame(tick);
     santaX: world.santaHall.tour.x,
     interiorPlayer: world.interiorPlayer,
     buildCursor: world.town.cursor.active ? { ...world.town.cursor, center: TOWN_CENTER } : null,
+    mapOpen: strips.isMapOpen(),
+    obstacles: worldObstacles,
+    trees: world.trees,
+    launchCam: computeLaunchCamera(launch, rules.reducedMotion),
   });
-  world.sync(player, player.t, rules.reducedMotion, rules, dt);
+  world.sync(player, player.t, rules.reducedMotion, rules, dt, launch);
   strips.update(player, auto, rules, dt, {
     printModeLabel: currentPrintMode(rules).label,
+    mapView: { panX: camState.mapPanX, panY: camState.mapPanY, zoom: camState.mapZoom },
+    showHoldFHint: !rules.sawHoldFHint && holdFHintTimer > 0 && holdFHintTimer <= 5.0,
+    launchActive: launch.phase === 'summon' || launch.phase === 'charging' || launch.phase === 'committed',
     nearNeighbour,
     nearWorker,
     nearBunker,
@@ -1008,7 +1104,49 @@ window.pf = {
       textSize: currentTextSize(rules).id,
       soundOn: rules.soundOn !== false,
       timeScale,
+      launchPhase: launch.phase,
+      launchBeat: launch.beat,
+      launchCharge: +launch.charge.toFixed(3),
+      wake: +launch.wake.toFixed(3),
+      inRiver: player.inRiver || null,
+      cloudSkim: !!player.cloudSkim,
     };
+  },
+  setLaunchBeat(tEff, freeze = false) {
+    // Diagnostic helper for inspecting & screenshotting each launch beat at its exact millisecond
+    if (tEff === null) { launchFreeze = false; held.delete('f'); resetLaunch(launch); return null; }
+    launchFreeze = !!freeze;
+    if (player.mode !== 'sleigh') mountSleigh(player);
+    held.add('f');
+    launch.phase = tEff >= 4.0 ? 'committed' : 'charging';
+    launch.duration = 5.5;
+    launch.elapsed = clamp(tEff, 0, 5.45);
+    launch.fHeld = true;
+    launch.ribbonTime = tEff < 3.6 ? tEff : (tEff < 4.0 ? 3.6 : tEff - 0.4);
+    if (tEff >= 4.70) {
+      launch.bellRang = true;
+      if (!launch.breakOrigin) {
+        launch.breakOrigin = { x: player.x, y: h(player.x, player.z), z: player.z, yaw: player.yaw };
+      }
+      const airDt = clamp(tEff - 4.70, 0.05, 0.78);
+      const angle40 = 40 * (Math.PI / 180);
+      const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
+      player.grounded = false;
+      player.speed = 48;
+      player.pitch = -angle40 * 0.65;
+      player.x = launch.breakOrigin.x + fx * 48 * Math.cos(angle40) * airDt;
+      player.z = launch.breakOrigin.z + fz * 48 * Math.cos(angle40) * airDt;
+      player.y = launch.breakOrigin.y + 48 * Math.sin(angle40) * airDt;
+    } else {
+      launch.bellRang = false;
+      launch.breakOrigin = null;
+      player.grounded = true;
+      player.y = h(player.x, player.z);
+      player.speed = tEff < 1.2 ? 16 : 46;
+    }
+    stepLaunch(launch, player, { fDown: true, allowed: true, trees: world.trees, obstacles: worldObstacles, dt: 0.0001 });
+    camState.initialized = false;
+    return { beat: launch.beat, charge: launch.charge, wake: launch.wake, frost: launch.frostAmt };
   },
   setTimeScale(s) {
     timeScale = clamp(Number(s) || 1, 1, 8);
@@ -1052,6 +1190,7 @@ window.pf = {
         z: opts.z ?? 526,
         yaw: opts.yaw ?? 0.34,
       });
+      launch.wake = 1.0;
       rules.currentMood = 'day';
       world.applyMood('day');
       lastFlightZone = 'clouds';

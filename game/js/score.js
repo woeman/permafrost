@@ -1,7 +1,9 @@
 // The music. Each place has its own tunes, made in Cadence and played from assets/audio/music.
 // A tune plays once, to its own ending, then the valley gets its quiet back for a while before the next one starts.
-// main.js calls updateScore() once a frame and nothing else here touches the game. If anything goes wrong the music
+// main.js calls updateScore() once a frame, which also runs the sound effects (sfx.js), and nothing else here touches the game. If anything goes wrong the music
 // stops and the game carries on.
+
+import { updateSfx } from './sfx.js';
 
 const BASE = new URL('../../assets/audio/music/', import.meta.url);
 
@@ -42,7 +44,7 @@ export function nextTune(moment, last = null, roll = Math.random(), tunes = TUNE
 }
 
 // ---------- playing
-let ctx = null, el = null, gain = null, failed = false, unlocked = false;
+let ctx = null, el = null, gain = null, failed = false, unlocked = false, sfxFailed = false;
 let now = null;              // the tune playing
 let last = null, wait = FIRST_WAIT, leaving = 0, level = 0, retry = 0;
 let setting = readSetting();
@@ -105,6 +107,7 @@ function stop() {
 export function updateScore(state) {
   if (failed || !unlocked || !el) return;
   try { step(state); } catch { failed = true; try { el.pause(); } catch {} }
+  if (!sfxFailed) try { updateSfx(ctx, state); } catch { sfxFailed = true; }
 }
 
 function step({ player, world, rules, launch = null, paused = false, dt = 1 / 60, cloudTop, home }) {

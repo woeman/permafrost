@@ -75,6 +75,12 @@ const S = {
   async town() { pf.go('settlement'); await sleep(2500); snap('settlement'); },
   async sky() { pf.go('skyCity'); await sleep(2500); snap('sky city'); },
   async hall() { pf.enterSantaHall(); await sleep(3000); snap("Santa's hall"); },
+  async files() { // every tune: is it there, does it decode, how long and how loud
+    const m = await w.eval("import(new URL('./js/score.js', document.baseURI).href)"), ids = [...new Set(m.TUNES.map(t => t.id))], c = new w.OfflineAudioContext(2, 44100, 44100);
+    say(ids.length, 'tunes'); for (const id of ids) try { const t = performance.now(), b = await (await fetch(new URL('../../assets/audio/music/' + id + '.mp3', location.href))).arrayBuffer(), mb = b.byteLength / 1e6, a = await c.decodeAudioData(b); let k = 0; for (const v of a.getChannelData(0)) k = Math.max(k, Math.abs(v)); say(id, a.duration.toFixed(1) + ' s', mb.toFixed(2) + ' MB', 'peak ' + k.toFixed(2), Math.round(performance.now() - t) + ' ms'); } catch (e) { say('BROKEN', id, e.message); }
+  },
+  async bunker() { pf.enterBunker(q.get('id') || 'pat'); await sleep(9000); snap('bunker ' + st().insideBunker); },
+  async indoors() { await sleep(9000); snap('indoors'); },
   async land() { pf.fly({ x: 0, y: 60, z: 300 }); pf.setTimeScale(3); await sleep(1500); await tap('e'); await until('landing', () => st().mode !== 'flying', 25); snap('landed'); await sleep(2500); snap('later'); },
 };
 try {

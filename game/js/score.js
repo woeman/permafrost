@@ -4,14 +4,25 @@
 // stops and the game carries on.
 
 import { updateSfx } from './sfx.js';
+import { DAY_LENGTH } from './rules.js';
 
 const BASE = new URL('../../assets/audio/music/', import.meta.url);
 
-// place: where a tune belongs. Leaving that place fades it out. when: the moments that start it.
+// place: where a tune belongs. Leaving that place fades it out. when: the moments that start it. mood: only in this light, if it says so.
 export const TUNES = [
-  { id: 'the-low-pass',      place: 'valley', when: ['run'] },
-  { id: 'kettle-lake',       place: 'valley', when: ['walk', 'home'] },
-  { id: 'above-the-weather', place: 'sky',    when: ['sky'] },
+  { id: 'the-low-pass',           place: 'valley', when: ['run'] },
+  { id: 'six-dogs-one-road',      place: 'valley', when: ['run'] },
+  { id: 'slipstream',             place: 'valley', when: ['run'], mood: ['night', 'dusk'] },
+  { id: 'kettle-lake',            place: 'valley', when: ['walk', 'home'] },
+  { id: 'paper-snow',             place: 'valley', when: ['walk'], mood: ['day'] },
+  { id: 'the-harp-under-the-ice', place: 'valley', when: ['walk', 'home'], mood: ['night', 'dusk'] },
+  { id: 'every-lamp-you-light',   place: 'valley', when: ['home'], mood: ['night', 'dusk'] },
+  { id: 'last-of-the-light',      place: 'valley', when: ['run', 'walk', 'home'], mood: ['dusk'] },
+  { id: 'eleven-below',           place: 'valley', when: ['storm'], mood: ['storm'] },
+  { id: 'above-the-weather',      place: 'sky',    when: ['sky'] },
+  { id: 'slipstream',             place: 'sky',    when: ['sky'] },
+  { id: 'the-good-chairs',        place: 'bunker', when: ['bunker'] },
+  { id: 'tea-at-the-window',      place: 'hall',   when: ['hall'] },
 ];
 
 const LEVEL = { On: 0.6, Quiet: 0.27, Off: 0 }; // the Music setting
@@ -22,7 +33,13 @@ const MOVE_WAIT = 2.5;       // seconds of quiet after a change of place
 const KEY = 'permafrost-music';
 
 // ---------- where are we? (pure, so the tests can check it)
-export function momentOf({ player, world, rules, launch = null, cloudTop = 292, home = null }) {
+export function momentOf(state) { return { ...spot(state), mood: lightOf(state.rules) }; }
+// day, storm, night, or the two minutes either side of the light going
+function lightOf(r) {
+  const mood = r?.currentMood || 'day', t = r?.worldTime % DAY_LENGTH;
+  return mood !== 'storm' && !r?.weatherOverride && t > 500 && t < 690 ? 'dusk' : mood;
+}
+function spot({ player, world, rules, launch = null, cloudTop = 292, home = null }) {
   if (world?.inSantaHall) return { place: 'hall', when: 'hall' };
   if (world?.activeBunker) return { place: 'bunker', when: 'bunker' };
   const phase = launch?.phase;
@@ -36,9 +53,10 @@ export function momentOf({ player, world, rules, launch = null, cloudTop = 292, 
 
 // The next tune for a moment: one written for it if there is one, never the same tune twice running if there's another to play.
 export function nextTune(moment, last = null, roll = Math.random(), tunes = TUNES) {
-  const fits = tunes.filter(t => t.place === moment.place && t.when.includes(moment.when));
+  const here = tunes.filter(t => t.place === moment.place && (!t.mood || t.mood.includes(moment.mood || 'day')));
+  const fits = here.filter(t => t.when.includes(moment.when));
   let pool = fits.filter(t => t.id !== last);
-  if (!pool.length && fits.length) pool = tunes.filter(t => t.place === moment.place && t.id !== last && !t.only);
+  if (!pool.length && fits.length) pool = here.filter(t => t.id !== last);
   if (!pool.length) pool = fits;
   return pool.length ? pool[Math.min(pool.length - 1, Math.floor(roll * pool.length))] : null;
 }

@@ -59,6 +59,22 @@ test('the same tune never plays twice running when there is another for that pla
   assert.equal(nextTune({ place: 'air', when: 'air' }), null);
 });
 
+test('every place and light has a tune of its own', () => {
+  const all = (m, last = null) => new Set([0, .2, .4, .6, .8, .99].map(r => nextTune(m, last, r)?.id));
+  const at = (o, p = {}) => momentOf({ ...base, player: { ...player, ...p }, ...o });
+  assert.deepEqual([...all(at({ rules: { currentMood: 'storm' } }))], ['eleven-below']);
+  assert.deepEqual([...all(at({ world: { activeBunker: {} } }))], ['the-good-chairs']);
+  assert.deepEqual([...all(at({ world: { inSantaHall: true } }))], ['tea-at-the-window']);
+  const day = at({}), night = at({ rules: { currentMood: 'night', worldTime: 800 } }), dusk = at({ rules: { currentMood: 'day', worldTime: 960 + 560 } });
+  assert.equal(day.mood, 'day'); assert.equal(night.mood, 'night'); assert.equal(dusk.mood, 'dusk');
+  assert.ok(!all(day).has('slipstream') && all(night).has('slipstream') && all(dusk).has('last-of-the-light') && !all(night).has('last-of-the-light'));
+  assert.ok(all(at({ rules: { currentMood: 'night' } }, { mode: 'foot', speed: 2 })).has('the-harp-under-the-ice'));
+  assert.ok(all(at({}, { mode: 'skis' })).has('paper-snow'));
+  for (const w of ['run', 'walk', 'home']) for (const mood of ['day', 'dusk', 'night']) assert.ok(all({ place: 'valley', when: w, mood }, 'kettle-lake').size >= 1);
+  assert.notEqual(nextTune(at({ rules: { currentMood: 'storm' } }), 'eleven-below', 0).id, 'eleven-below');
+  assert.equal(new Set(TUNES.map(t => t.id)).size, 12);
+});
+
 test('nothing sounds before the first tap, then a tune fades in, ends, rests and moves on', () => {
   run(5);
   assert.equal(players.length, 0);
@@ -68,7 +84,7 @@ test('nothing sounds before the first tap, then a tune fades in, ends, rests and
   assert.match(el.src, /^data:audio\/wav/);
   el.finish(); // the moment of silence must not count as a tune
   run(2); assert.equal(scoreState().tune, null);
-  run(1); assert.equal(scoreState().tune, 'the-low-pass');
+  run(1); assert.equal(TUNES.find(t => t.id === scoreState().tune).when[0], 'run');
   run(3); assert.ok(gains[0].gain.value > 0.55);
   el.finish(); run(20); assert.equal(scoreState().tune, null);
   run(32); assert.notEqual(scoreState().tune, null);
@@ -79,8 +95,8 @@ test('flying up fades the valley out and the sky in; the launch cuts it short', 
   const was = scoreState().tune;
   run(2, { player: { ...player, mode: 'flying', y: 120 } }); assert.equal(scoreState().tune, was);
   run(2, sky); assert.equal(scoreState().tune, was); assert.ok(gains[0].gain.value < 0.5);
-  run(7, sky); assert.equal(scoreState().tune, 'above-the-weather');
-  run(8); assert.equal(TUNES.find(t => t.id === scoreState().tune).place, 'valley'); // back down
+  run(7, sky); assert.equal(TUNES.filter(t => t.id === scoreState().tune).some(t => t.place === 'sky'), true);
+  run(8); assert.ok(TUNES.some(t => t.id === scoreState().tune && t.place === 'valley')); // back down
   run(1.2, { launch: { phase: 'charging' } }); assert.equal(scoreState().tune, null);
   run(6, { launch: { phase: 'charging' } }); assert.equal(scoreState().tune, null);
 });

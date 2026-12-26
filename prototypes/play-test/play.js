@@ -61,6 +61,12 @@ const S = {
     const a = st(); snap('before reload'); w.dispatchEvent(new w.Event('pagehide')); await load(); await sleep(1500); const b = st(); snap('after reload'); say('kept place', Math.hypot(a.x - b.x, a.z - b.z) < 6, 'kept pack', JSON.stringify(a.pack), JSON.stringify(b.pack));
   },
   async watch() { await tap('p'); say('watch me play on:', st().auto); pf.setTimeScale(8); const t = performance.now(), sec = +(q.get('sec') || 25); let far = 0, lx = st().x, lz = st().z, still = 0; while (performance.now() - t < sec * 1000) { await sleep(500); const s = st(), d = Math.hypot(s.x - lx, s.z - lz); far += d; still = d < .3 ? still + 1 : 0; if (still === 12) say('STUCK near', s.x, s.z); lx = s.x; lz = s.z; } snap('drove ' + Math.round(far) + ' m'); say('still on:', st().auto); },
+  // still pictures of moments, for machines too slow to play up to them
+  async beat() { const t = +(q.get('t') || 4.4); w.document.getElementById('strip-speech').hidden = true; pf.setLaunchBeat(t, true); await sleep(1500); pf.setLaunchBeat(t, true); snap('launch at ' + t + ' s, ' + st().launchBeat); },
+  async cloudtop() { pf.fly({ above: true }); await sleep(2500); snap('above the clouds'); },
+  async night() { pf.time('night', { instant: true }); await sleep(1500); snap('night'); },
+  async storm() { pf.time('storm', { instant: true }); await sleep(1500); snap('storm'); },
+  async town() { pf.go('settlement'); await sleep(2500); snap('settlement'); },
   async sky() { pf.go('skyCity'); await sleep(2500); snap('sky city'); },
   async hall() { pf.enterSantaHall(); await sleep(3000); snap("Santa's hall"); },
   async land() { pf.fly({ x: 0, y: 60, z: 300 }); pf.setTimeScale(3); await sleep(300); down('s'); down('k'); await until('landing', () => st().mode !== 'flying', 25); up('s'); up('k'); snap('landed'); await sleep(2500); snap('later'); },

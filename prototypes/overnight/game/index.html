@@ -1,11 +1,9 @@
 <!DOCTYPE html>
 <html lang="en-AU">
 <head>
-<base href="../../game/">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Permafrost sound check</title>
-<meta name="robots" content="noindex">
+<title>Permafrost test copy</title><meta name="robots" content="noindex">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f1e7d0'/%3E%3Cpath d='M16 4c-5 0-8 4-8 10l-3 9h22l-3-9c0-6-3-10-8-10zm0 8a2.5 2.5 0 0 1 1.4 4.6L18.2 21h-4.4l.8-4.4A2.5 2.5 0 0 1 16 12z' fill='%23131112'/%3E%3C/svg%3E">
 <style>
 @font-face {
@@ -353,7 +351,7 @@ html, body {
       <div id="pack-trades"></div>
     </div>
   </div>
-  <div class="menu-keys">W S select · E eat broth · Q or Esc to close</div>
+  <div class="menu-keys">W S select · E use or put down · X put down · Q or Esc close</div>
 </div>
 
 <div id="strip-menu" class="strip" hidden role="dialog" aria-label="Paused">
@@ -363,7 +361,7 @@ html, body {
     <button class="menu-item" data-action="build">Build settlement (B)</button>
     <button class="menu-item" data-action="pack">Pack &amp; trades (Q)</button>
     <button class="menu-item" data-action="map">Open map (M)</button>
-    <button class="menu-item" data-action="restart">Run from the Low Pass (R)</button>
+    <button class="menu-item" data-action="restart">Run from the Low Pass</button>
     <button class="menu-item" data-action="auto">Watch me play (P)</button>
     <button class="menu-item" data-action="mood">Weather: day</button>
     <button class="menu-item" data-action="settings">Settings</button>
@@ -391,8 +389,6 @@ html, body {
   </div>
 </div>
 
-<script src="../prototypes/sound-check/no3d.js"></script>
-<script type="module" src="../prototypes/sound-check/main.js"></script>
-<div id="score-readout" role="status" style="position:fixed;left:50%;top:0;transform:translateX(-50%);z-index:99;background:#f1e7d0;color:#131112;font:13px/1.4 monospace;padding:2px 8px;pointer-events:none"></div>
+<script type="module" src="./js/main.js"></script>
 </body>
 </html>

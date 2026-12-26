@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<base href="../../game/">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Permafrost sound check</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23f1e7d0'/%3E%3Cpath d='M16 4c-5 0-8 4-8 10l-3 9h22l-3-9c0-6-3-10-8-10zm0 8a2.5 2.5 0 0 1 1.4 4.6L18.2 21h-4.4l.8-4.4A2.5 2.5 0 0 1 16 12z' fill='%23131112'/%3E%3C/svg%3E">
+<style>
+@font-face {
+  font-family: "IM Fell English";
+  src: url("./fonts/IMFellEnglish-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "IM Fell English";
+  src: url("./fonts/IMFellEnglish-Italic.ttf") format("truetype");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("./fonts/InstrumentSans.ttf") format("truetype");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --paper: #f1e7d0;
+  --ink: #131112;
+  --deep: #334a54;
+  --text-scale: 1;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Instrument Sans", system-ui, sans-serif;
+  font-size: calc(17px * var(--text-scale));
+  line-height: 1.35;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  touch-action: none;
+}
+
+#ink-roller {
+  position: fixed;
+  inset: 0;
+  background: var(--ink);
+  pointer-events: none;
+  z-index: 40;
+  will-change: transform;
+}
+
+.strip {
+  position: fixed;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  padding: 7px 14px;
+  pointer-events: none;
+  transition: opacity 0.55s ease;
+  clip-path: polygon(
+    0% 1.5%, 6% 0%, 20% 1.2%, 38% 0%, 56% 1.2%, 76% 0%, 92% 1.2%, 100% 0.5%,
+    99.4% 26%, 100% 56%, 99.4% 84%, 100% 98.5%,
+    90% 100%, 72% 98.8%, 52% 100%, 30% 98.8%, 10% 100%, 0% 98.5%,
+    0.6% 68%, 0% 34%
+  );
+}
+.strip.faded { opacity: 0; }
+
+#strip-errand {
+  top: 14px;
+  left: 16px;
+  font-family: "IM Fell English", Georgia, serif;
+  font-size: calc(20px * var(--text-scale));
+  max-width: calc(100vw - 140px);
+}
+
+#strip-time {
+  top: 14px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 5px 12px 5px 8px;
+}
+#strip-time svg { width: 32px; height: 32px; display: block; flex: none; }
+
+#strip-level {
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: "IM Fell English", Georgia, serif;
+  font-size: 20px;
+  white-space: nowrap;
+  z-index: 16;
+}
+
+#strip-action {
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: calc(16px * var(--text-scale));
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  max-width: calc(100vw - 24px);
+  white-space: normal;
+  text-align: center;
+}
+
+#strip-speech {
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px));
+  padding: 12px 18px;
+  pointer-events: auto;
+  z-index: 15;
+}
+#speech-name { font-family: "IM Fell English", Georgia, serif; font-size: calc(21px * var(--text-scale)); margin: 0 0 3px 0; }
+#speech-text { margin: 0; font-size: calc(17px * var(--text-scale)); color: var(--ink); }
+#speech-hint { margin-top: 6px; font-size: calc(14px * var(--text-scale)); color: var(--deep); }
+
+/* Gathering timing strip */
+#strip-gather {
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(400px, calc(100vw - 32px));
+  padding: 12px 16px;
+  pointer-events: auto;
+  z-index: 18;
+}
+#gather-title { font-family: "IM Fell English", Georgia, serif; font-size: 21px; margin-bottom: 6px; }
+#gather-track {
+  position: relative;
+  height: 18px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  margin: 6px 0;
+}
+#gather-sweet {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #95aaa0;
+  border-left: 2px solid var(--ink);
+  border-right: 2px solid var(--ink);
+}
+#gather-needle {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 4px;
+  margin-left: -2px;
+  background: var(--ink);
+}
+#gather-hint { font-size: 14px; color: var(--deep); }
+
+#strip-menu, #strip-settings {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(390px, calc(100vw - 28px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 18px 20px;
+  pointer-events: auto;
+  z-index: 25;
+}
+#strip-menu h2, #strip-settings h2, #strip-map h2, #strip-pack h2 {
+  font-family: "IM Fell English", Georgia, serif;
+  font-size: calc(25px * var(--text-scale));
+  font-weight: 400;
+  margin: 0 0 10px 0;
+  border-bottom: 2px solid var(--ink);
+  padding-bottom: 5px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+#menu-list, #settings-list { display: grid; gap: 4px; }
+.menu-item, .pack-row {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-left: 5px solid transparent;
+  padding: 8px 10px;
+  text-align: left;
+  font: 500 calc(16px * var(--text-scale))/1.25 "Instrument Sans", system-ui, sans-serif;
+  color: var(--ink);
+  cursor: pointer;
+  min-height: 44px;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.menu-item.selected, .pack-row.selected, .menu-item:focus-visible {
+  border-left-color: var(--ink);
+  font-weight: 700;
+  outline: none;
+  padding-left: 14px;
+}
+.menu-keys {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ink);
+  font-size: 14px;
+  color: var(--deep);
+}
+
+#strip-map {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(680px, calc(100vw - 24px));
+  padding: 14px 16px;
+  pointer-events: auto;
+  z-index: 24;
+}
+#map-canvas { display: block; width: 100%; height: auto; background: var(--paper); }
+#map-foot { margin-top: 8px; font-size: 14px; color: var(--deep); display: flex; justify-content: space-between; gap: 12px; }
+
+/* Pack & Eight Trades sheet (Q) */
+#strip-pack {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(720px, calc(100vw - 24px));
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 16px 18px;
+  pointer-events: auto;
+  z-index: 24;
+}
+.pack-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 18px;
+}
+@media (max-width: 640px) { .pack-grid { grid-template-columns: 1fr; } }
+.pack-col h3 {
+  font-family: "IM Fell English", Georgia, serif;
+  font-size: 20px;
+  font-weight: 400;
+  margin: 0 0 8px 0;
+}
+.pack-empty { font-size: 16px; color: var(--deep); padding: 6px 0; }
+.trade-row { margin-bottom: 8px; }
+.trade-head { display: flex; justify-content: space-between; font-size: 16px; }
+.trade-bar { height: 7px; border: 1.5px solid var(--ink); background: var(--paper); margin: 3px 0 2px; }
+.trade-bar i { display: block; height: 100%; background: var(--ink); }
+.trade-next { font-size: 14px; color: var(--deep); }
+
+#touch-ui { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 10; }
+@media (pointer: coarse) { #touch-ui { display: block; } }
+#touch-pad {
+  position: fixed; left: 18px; bottom: 22px; width: 112px; height: 112px;
+  border: 2px solid var(--ink); background: var(--paper); opacity: 0.88;
+  border-radius: 50%; pointer-events: auto; touch-action: none;
+}
+#touch-knob {
+  position: absolute; left: 50%; top: 50%; width: 44px; height: 44px;
+  border: 2px solid var(--ink); background: var(--ink); border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+#touch-buttons { position: fixed; right: 18px; bottom: 26px; display: grid; gap: 10px; pointer-events: auto; }
+.touch-btn {
+  min-width: 84px; min-height: 46px; padding: 8px 16px; border: 2px solid var(--ink);
+  border-radius: 24px; background: var(--paper); color: var(--ink);
+  font: 600 15px/1.1 "Instrument Sans", system-ui, sans-serif; touch-action: none;
+}
+
+@media (max-width: 520px) {
+  #strip-errand { top: 10px; left: 10px; font-size: clamp(16px, calc(18px * var(--text-scale)), 22px); max-width: calc(100vw - 134px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 6px 11px; }
+  #strip-time { top: 10px; right: 10px; padding: 4px 10px 4px 6px; }
+}
+</style>
+</head>
+<body>
+<canvas id="game-canvas" aria-label="Permafrost three-block print view"></canvas>
+<div id="ink-roller" hidden aria-hidden="true"></div>
+
+<div id="strip-errand" class="strip">Down the Long Run</div>
+<div id="strip-time" class="strip" aria-label="Day">
+  <svg viewBox="0 0 32 32" aria-hidden="true">
+    <circle cx="16" cy="16" r="6.5" fill="#131112"/>
+    <path d="M16 2v5M16 25v5M2 16h5M25 16h5M6.1 6.1l3.6 3.6M22.3 22.3l3.6 3.6M25.9 6.1l-3.6 3.6M9.7 22.3l-3.6 3.6" stroke="#131112" stroke-width="2.4" stroke-linecap="square"/>
+  </svg>
+  <span>Day</span>
+</div>
+<div id="strip-level" class="strip" hidden></div>
+<div id="strip-action" class="strip" hidden></div>
+
+<div id="strip-gather" class="strip" hidden>
+  <div id="gather-title">Split Pine</div>
+  <div id="gather-track"><div id="gather-sweet"></div><div id="gather-needle"></div></div>
+  <div id="gather-hint">Press E at the mark</div>
+</div>
+
+<div id="strip-build" class="strip" hidden style="bottom:20px;left:50%;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));padding:10px 16px;z-index:18;">
+  <div id="build-name" style="font-family:'IM Fell English',Georgia,serif;font-size:21px;"></div>
+  <div id="build-cost" style="font-size:15px;color:#334a54;margin-top:2px;"></div>
+</div>
+
+<div id="strip-speech" class="strip" hidden role="status" aria-live="polite">
+  <div id="speech-name"></div>
+  <p id="speech-text"></p>
+  <div id="speech-hint">E to continue</div>
+</div>
+
+<div id="strip-map" class="strip" hidden role="dialog" aria-label="Valley map">
+  <h2>The Valley</h2>
+  <canvas id="map-canvas" width="640" height="420"></canvas>
+  <div id="map-foot"><span>Only explored snow is printed.</span><span>M or Esc to close</span></div>
+</div>
+
+<div id="strip-pack" class="strip" hidden role="dialog" aria-label="Pack and trades">
+  <h2><span>Pack &amp; Trades</span><span id="pack-cap" style="font-size:16px">0 / 24</span></h2>
+  <div class="pack-grid">
+    <div class="pack-col">
+      <h3>Pack</h3>
+      <div id="pack-items"></div>
+    </div>
+    <div class="pack-col">
+      <h3>Trades</h3>
+      <div id="pack-trades"></div>
+    </div>
+  </div>
+  <div class="menu-keys">W S select · E eat broth · Q or Esc to close</div>
+</div>
+
+<div id="strip-menu" class="strip" hidden role="dialog" aria-label="Paused">
+  <h2>Permafrost</h2>
+  <div id="menu-list">
+    <button class="menu-item selected" data-action="resume">Keep going</button>
+    <button class="menu-item" data-action="build">Build settlement (B)</button>
+    <button class="menu-item" data-action="pack">Pack &amp; trades (Q)</button>
+    <button class="menu-item" data-action="map">Open map (M)</button>
+    <button class="menu-item" data-action="restart">Run from the Low Pass (R)</button>
+    <button class="menu-item" data-action="auto">Watch me play (P)</button>
+    <button class="menu-item" data-action="mood">Weather: day</button>
+    <button class="menu-item" data-action="settings">Settings</button>
+  </div>
+  <div class="menu-keys">W S select · E choose · Esc close</div>
+</div>
+
+<div id="strip-settings" class="strip" hidden role="dialog" aria-label="Settings">
+  <h2>Settings</h2>
+  <div id="settings-list">
+    <button class="menu-item selected" data-setting="lines"><span>Print lines</span><strong id="set-lines">Full print</strong></button>
+    <button class="menu-item" data-setting="motion"><span>Reduced motion</span><strong id="set-motion">Off</strong></button>
+    <button class="menu-item" data-setting="text"><span>Text size</span><strong id="set-text">Normal</strong></button>
+    <button class="menu-item" data-setting="sound"><span>Sound</span><strong id="set-sound">On</strong></button>
+    <button class="menu-item" data-setting="back"><span>Back</span><strong>Esc</strong></button>
+  </div>
+  <div class="menu-keys">W S select · E change · Esc back</div>
+</div>
+
+<div id="touch-ui">
+  <div id="touch-pad" aria-label="Steer"><div id="touch-knob"></div></div>
+  <div id="touch-buttons">
+    <button id="touch-burst" class="touch-btn" type="button">Burst</button>
+    <button id="touch-act" class="touch-btn" type="button">Act</button>
+  </div>
+</div>
+
+<script type="module" src="../prototypes/sound-check/main.js"></script>
+<div id="score-readout" role="status" style="position:fixed;left:50%;top:0;transform:translateX(-50%);z-index:99;background:#f1e7d0;color:#131112;font:13px/1.4 monospace;padding:2px 8px;pointer-events:none"></div>
+</body>
+</html>

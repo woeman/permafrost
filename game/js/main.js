@@ -26,7 +26,6 @@ import {
   unlockAudio, setMuted, updateSoundscape,
   playLowBell, playCityBell, playBark, playStrike, playHammer,
 } from './sound.js';
-import { updateScore } from './score.js';
 
 const canvas = document.getElementById('game-canvas');
 const isPhone = () => window.innerWidth < 700;
@@ -867,8 +866,6 @@ requestAnimationFrame(tick);
       if (world.town.hasWorkshop()) playHammer();
     }
   }
-
-  updateScore({ player, world, rules, launch: typeof launch === 'undefined' ? null : launch, paused, dt, cloudTop: CLOUD_DECK.topY, home: TOWN_CENTER });
 
   // Update full procedural Web Audio soundscape (runners, wind, husky panting, low choir -> machinery)
   const dCamp = Math.hypot(player.x - PLACES.camp.x, player.z - PLACES.camp.z);

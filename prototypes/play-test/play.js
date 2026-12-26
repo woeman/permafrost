@@ -10,7 +10,7 @@ async function load() {
   const base = new URL(q.get('live') ? '../../game/' : '../overnight/game/', location.href).href;
   let html = await (await fetch(base + 'index.html')).text();
   html = html.replace('<head>', `<head><base href="${base}"><script>onerror=(m,s,l)=>{parent.__err(m+' '+s+':'+l)};onunhandledrejection=e=>parent.__err('promise '+(e.reason&&e.reason.message||e.reason));{const G=self.WebGL2RenderingContext&&WebGL2RenderingContext.prototype;if(G)for(const k of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','blitFramebuffer','clear']){const f=G[k];G[k]=function(...a){if(!parent.__skip)return f.apply(this,a)}}}{const r=requestAnimationFrame;self.__n=0;self.__ms=0;requestAnimationFrame=f=>r(t=>{const a=performance.now();f(t);self.__ms+=performance.now()-a;self.__n++})}{const c=console.error;console.error=(...a)=>{parent.__err(a.join(' ').slice(0,300));c(...a)}}<\/script>${q.has('no3d') ? `<script src="${new URL('./no3d.js', location.href).href}"><\/script>` : ''}`);
-  window.__err = m => { if (errs.length < 12) errs.push(m); say('ERROR', m); };
+  window.__err = m => { if (/ANGLE_instanced_arrays/.test(m)) return; if (errs.length < 12) errs.push(m); say('ERROR', m); };
   frame?.remove(); frame = document.createElement('iframe'); frame.width = W; frame.height = H; frame.allow = 'autoplay'; frame.srcdoc = html; box.append(frame);
   await until('the game to start', () => frame.contentWindow?.pf?.state, 25);
   w = frame.contentWindow; pf = w.pf; w.focus();

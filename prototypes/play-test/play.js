@@ -2,12 +2,14 @@
 const q = new URLSearchParams(location.search), W = +(q.get('w') || 1280), H = +(q.get('h') || 800);
 const log = document.getElementById('log'), box = document.getElementById('box'), lines = [];
 const say = (...a) => { lines.push(a.join(' ')); log.textContent = lines.join('\n'); };
+// Drawing is off while the game plays, because a slow machine can take seconds a picture. It comes back on for the last one.
+window.__skip = !q.has('draw');
 const errs = []; let w, pf, frame;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function load() {
   const base = new URL(q.get('live') ? '../../game/' : '../overnight/game/', location.href).href;
   let html = await (await fetch(base + 'index.html')).text();
-  html = html.replace('<head>', `<head><base href="${base}"><script>onerror=(m,s,l)=>{parent.__err(m+' '+s+':'+l)};onunhandledrejection=e=>parent.__err('promise '+(e.reason&&e.reason.message||e.reason));{const c=console.error;console.error=(...a)=>{parent.__err(a.join(' ').slice(0,300));c(...a)}}<\/script>${q.has('no3d') ? `<script src="${new URL('./no3d.js', location.href).href}"><\/script>` : ''}`);
+  html = html.replace('<head>', `<head><base href="${base}"><script>onerror=(m,s,l)=>{parent.__err(m+' '+s+':'+l)};onunhandledrejection=e=>parent.__err('promise '+(e.reason&&e.reason.message||e.reason));{const G=self.WebGL2RenderingContext&&WebGL2RenderingContext.prototype;if(G)for(const k of ['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','blitFramebuffer','clear']){const f=G[k];G[k]=function(...a){if(!parent.__skip)return f.apply(this,a)}}}{const r=requestAnimationFrame;self.__n=0;self.__ms=0;requestAnimationFrame=f=>r(t=>{const a=performance.now();f(t);self.__ms+=performance.now()-a;self.__n++})}{const c=console.error;console.error=(...a)=>{parent.__err(a.join(' ').slice(0,300));c(...a)}}<\/script>${q.has('no3d') ? `<script src="${new URL('./no3d.js', location.href).href}"><\/script>` : ''}`);
   window.__err = m => { if (errs.length < 12) errs.push(m); say('ERROR', m); };
   frame?.remove(); frame = document.createElement('iframe'); frame.width = W; frame.height = H; frame.allow = 'autoplay'; frame.srcdoc = html; box.append(frame);
   await until('the game to start', () => frame.contentWindow?.pf?.state, 25);
@@ -66,5 +68,7 @@ const S = {
 try {
   await load(); say(`${W}x${H}`, q.has('no3d') ? 'fake 3D' : 'real 3D', navigator.userAgent.replace(/.*(Chrom\S+).*/, '$1')); await sleep(1500);
   for (const s of (q.get('scene') || 'start').split(',')) { say('--', s); await S[s](); pf.setTimeScale(1); }
-  await sleep(400); say('DONE. errors:', errs.length, 'game errors:', pf.errors, pf.errorList.join('; '), 'longest pause', pf.maxPauseMs, 'ms');
+  const n = w.__n; say('frames', n, 'work per frame', (w.__ms / n).toFixed(1), 'ms without drawing');
+  say('DONE. errors:', errs.length, 'game errors:', pf.errors, pf.errorList.join('; '), 'longest pause', pf.maxPauseMs, 'ms');
+  window.__skip = false; const m = w.__n; await until('a picture', () => w.__n > m + 2, 60); say('drawn');
 } catch (e) { say('TEST BROKE', e.message, e.stack?.split('\n')[1]); }

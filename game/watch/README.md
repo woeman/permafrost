@@ -6,7 +6,7 @@ moves by the game's own rules. The player's save and settings are never read or 
 | Address | What it does |
 |---|---|
 | `?watch=1` | A different style each time |
-| `&style=long` | The marathon: a day, a night and the sky, in 15 chapters |
+| `&style=long` | The marathon: a day, a night and the sky, in 17 chapters |
 | `&style=fast` | Flat out: the Long Run, a night launch, the wind rivers, a dive |
 | `&style=quiet` | On skis: first tracks, small finds, the lake, the hill |
 | `&style=prints` | The picture book: eleven still compositions that something crosses |

@@ -95,6 +95,7 @@ export function createStrips() {
   let gather = null; // { kind, elapsed, duration, sweetCenter, sweetHalf, pos }
 
   let pendingErrandOffer = null; // { resident, errand }
+  let pendingTradeOffer = null;  // { neighbour, offer }
 
   function showSpeech(name, line, secs = 4.2, speakerObj = null, hint = 'E to continue') {
     elSpeechName.textContent = name;
@@ -106,6 +107,7 @@ export function createStrips() {
   }
 
   function showErrandOffer(resident, errand) {
+    pendingTradeOffer = null;
     pendingErrandOffer = { resident, errand };
     showSpeech(resident.name, errand.offer, 999, null, `E accept "${errand.title}" · Esc decline`);
   }
@@ -116,11 +118,32 @@ export function createStrips() {
     return p;
   }
 
+  function showTradeOffer(neighbour, offer) {
+    pendingErrandOffer = null;
+    pendingTradeOffer = { neighbour, offer };
+    const wantName = ITEMS[offer.wants.item]?.name || offer.wants.item;
+    const giveName = ITEMS[offer.gives.item]?.name || offer.gives.item;
+    showSpeech(
+      neighbour.name,
+      offer.line,
+      999,
+      neighbour,
+      `E trade ${offer.wants.count} ${wantName} for ${offer.gives.count} ${giveName} · Esc say no`,
+    );
+  }
+
+  function clearTradeOffer() {
+    const p = pendingTradeOffer;
+    pendingTradeOffer = null;
+    return p;
+  }
+
   function hideSpeech() {
     elSpeech.hidden = true;
     speechTimer = 0;
     speaker = null;
     pendingErrandOffer = null;
+    pendingTradeOffer = null;
   }
 
   function showLevelUp(ev) {
@@ -225,7 +248,7 @@ export function createStrips() {
     } else {
       elPackItems.innerHTML = list.map((it, i) => `
         <button class="pack-row${i === packIndex ? ' selected' : ''}" data-item="${it.id}">
-          <span>${it.name}${it.edible ? ' (E eat)' : ''}</span>
+          <span>${it.name}${it.edible ? ' (E eat · X put down)' : ' (E put down)'}</span>
           <strong>${it.count}</strong>
         </button>`).join('');
     }
@@ -292,11 +315,19 @@ export function createStrips() {
     elRoller.style.transform = 'translateX(-110%)';
   }
 
-  function drawMap(player, rules) {
+  function drawMap(player, rules, mapView = null) {
     const w = mapCanvas.width, hPx = mapCanvas.height;
     const ctx = mapCtx;
     ctx.fillStyle = '#f1e7d0';
     ctx.fillRect(0, 0, w, hPx);
+
+    const mz = mapView?.zoom || 1;
+    const mpx = mapView?.panX || 0;
+    const mpy = mapView?.panY || 0;
+    ctx.save();
+    ctx.translate(w / 2 + mpx, hPx / 2 + mpy);
+    ctx.scale(mz, mz);
+    ctx.translate(-w / 2, -hPx / 2);
 
     const spanX = VALLEY.xMax - VALLEY.xMin;
     const spanZ = VALLEY.zMax - VALLEY.zMin;
@@ -391,6 +422,7 @@ export function createStrips() {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+    ctx.restore();
   }
 
   function findNearbyCurio(player) {
@@ -439,7 +471,7 @@ export function createStrips() {
       drivingQuiet = 0;
     }
 
-    if (mapOpen) drawMap(player, rules);
+    if (mapOpen) drawMap(player, rules, opts.mapView);
     if (packOpen) renderPack(rules);
 
     if (player.tipped > 0 && !lastTipped) {
@@ -546,7 +578,9 @@ export function createStrips() {
     const station = findNearbyStation(player);
     const curio = findNearbyCurio(player);
     const dSleigh = Math.hypot(player.x - player.sleigh.x, player.z - player.sleigh.z);
-    if (!auto.active && !overlay && !gather && !buildActive && player.tipped <= 0) {
+    // Part 4: One hint shown once ever: "Hold F" (briefly after a few seconds outdoors on first play)
+    const showHoldFHint = opts.showHoldFHint && !overlay && !gather && !buildActive && !opts.inSantaHall && !opts.insideBunker && player.mode === 'sleigh';
+    if (!auto.active && !overlay && !gather && !buildActive && player.tipped <= 0 && !opts.launchActive) {
       if (opts.inSantaHall) {
         const atDoor = (opts.interiorPlayer?.z || 0) > 6.6;
         // Coat on hook (x = +5.8, OPEN.chair = null): pressing E does nothing & shows no prompt!
@@ -616,12 +650,13 @@ export function createStrips() {
         elAction.textContent = 'E  Hands available';
         elAction.hidden = false;
         elAction.classList.remove('faded');
-      } else if (nearNpc && player.speed < 6.0) {
-        elAction.textContent = `E  Talk to ${nearNpc.name}`;
+      } else if (station && player.speed < 6.5) {
+        // Part 1: Work comes first! At a stump, kettle, or carving block, E always does the work.
+        elAction.textContent = `E  ${station.label}`;
         elAction.hidden = false;
         elAction.classList.remove('faded');
-      } else if (station && player.speed < 6.5) {
-        elAction.textContent = `E  ${station.label}`;
+      } else if (nearNpc && player.speed < 6.0) {
+        elAction.textContent = `E  Talk to ${nearNpc.name}`;
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (curio && player.speed < 9.0) {
@@ -635,6 +670,10 @@ export function createStrips() {
       } else if (player.mode === 'sleigh' && player.speed < 3.2) {
         const nextDog = player.dogs[(player.patDogIndex + 1) % player.dogs.length];
         elAction.textContent = `E  Pat ${nextDog.displayName}`;
+        elAction.hidden = false;
+        elAction.classList.remove('faded');
+      } else if (showHoldFHint) {
+        elAction.textContent = 'Hold F';
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else {
@@ -659,6 +698,9 @@ export function createStrips() {
     showErrandOffer,
     clearErrandOffer,
     hasErrandOffer: () => !!pendingErrandOffer,
+    showTradeOffer,
+    clearTradeOffer,
+    hasTradeOffer: () => !!pendingTradeOffer,
     hideSpeech,
     showLevelUp,
     setMenuOpen,

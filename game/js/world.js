@@ -14,6 +14,9 @@ import {
 import { PROPOSALS } from './open.js';
 import { createPeople, makeFaceMarks } from './people.js';
 import { createTownVisuals, TOWN_CENTER } from './town.js';
+import { createLaunchFX } from './launch_fx.js';
+import { createWindFX } from './wind_fx.js';
+import { windAt, SKY_CLOUDS } from './wind.js';
 import { campLitLamps } from './rules.js';
 import { RESIDENTS } from '../content/residents.js';
 import { HALL_SPEEDS, HALL_LANDMARKS, HALL_TOUR, santaPaceAt } from '../content/talk.js';
@@ -41,23 +44,36 @@ function makeDogPack(scene, style, lod, count = 6) {
   const mDog = new THREE.Matrix4(), mRig = new THREE.Matrix4(), mBody = new THREE.Matrix4();
   const mUp = new THREE.Matrix4(), mLo = new THREE.Matrix4();
   const qTmp = new THREE.Quaternion(), eTmp = new THREE.Euler(0, 0, 0, 'YXZ');
-  const pTmp = V(), sOne = V(1, 1, 1);
+  const pTmp = V(), sOne = V(1, 1, 1), sZero = V(0, 0, 0);
 
   function setGroupMatrix(group, idx, mat) {
     for (const c of group.children) c.setMatrixAt(idx, mat);
   }
 
   return {
-    update(dogs, player, t) {
+    update(dogs, player, t, opts = null) {
       const teamSpeed = player.mode === 'sleigh' ? player.speed : player.sleigh.speed;
       const gallopAmp = clamp(teamSpeed / 12, 0, 1.05);
       const scramble = (player.mode === 'sleigh' && !player.grounded) ? 1.0 : (player.landingBurst > 0.2 ? 0.65 : 0);
+      const gather = opts?.gatherAmt || 0;
+      const hideSlots = opts?.hideSlots || null;
+      const leapY = opts?.leapY || null;
+      const leapPitch = opts?.leapPitch || null;
 
       for (let i = 0; i < dogs.length; i++) {
+        if (hideSlots && hideSlots[i]) {
+          mBody.compose(pTmp.set(0, -500, 0), qTmp.identity(), sZero);
+          setGroupMatrix(bodies, i, mBody);
+          for (let li = 0; li < 4; li++) {
+            setGroupMatrix(upLegs, i * 4 + li, mBody);
+            setGroupMatrix(loLegs, i * 4 + li, mBody);
+          }
+          continue;
+        }
         const d = dogs[i];
         // Surprise #3: Ledger quietly angles his head away from the camp ridge (-215, 575) whenever stopped!
         let campAvoid = 0;
-        if (d.habit === 'avoidsCamp') {
+        if (d.habit === 'avoidsCamp' && gather < 0.05) {
           if (teamSpeed < 2.2) {
             const toCamp = Math.atan2(PLACES.camp.x - d.x, PLACES.camp.z - d.z);
             let rel = toCamp - d.yaw;
@@ -68,18 +84,20 @@ function makeDogPack(scene, style, lod, count = 6) {
             campAvoid = 0.12;
           }
         }
-        const lookYaw = d.lookBack * (d.side > 0 ? 1.85 : -1.85);
-        const shakeRoll = d.shake * Math.sin(t * 36 + i) * 0.28;
+        const lookYaw = gather > 0.05 ? 0 : d.lookBack * (d.side > 0 ? 1.85 : -1.85);
+        const shakeRoll = gather > 0.05 ? 0 : d.shake * Math.sin(t * 36 + i) * 0.28;
         const rate = mix(0.8, 3.6, clamp(teamSpeed / 30, 0, 1)) * (d.habit === 'bouncy' ? 1.08 : 1.0);
-        const amp = Math.max(gallopAmp, scramble * 0.85);
+        const amp = Math.max(gallopAmp, scramble * 0.85, leapY?.[i] ? 0.95 : 0);
         const phase = (t + d.phase) * rate * TAU;
 
+        const extraY = (leapY ? leapY[i] : 0) - gather * 0.15;
+        const extraPitch = (leapPitch ? leapPitch[i] : 0) + gather * 0.24;
         const bobY = 0.07 * Math.sin(phase + 0.6) * amp + (player.patTimer > 0 && i === player.patDogIndex ? Math.abs(Math.sin(t * 14)) * 0.16 : 0);
         const pitchBob = 0.09 * Math.sin(phase - 0.5) * amp;
 
-        eTmp.set(d.pitch, d.yaw + lookYaw + campAvoid, shakeRoll, 'YXZ');
+        eTmp.set(d.pitch + extraPitch, d.yaw + lookYaw + campAvoid, shakeRoll, 'YXZ');
         qTmp.setFromEuler(eTmp);
-        mDog.compose(pTmp.set(d.x, d.y, d.z), qTmp, sOne);
+        mDog.compose(pTmp.set(d.x, d.y + extraY, d.z), qTmp, sOne);
 
         eTmp.set(pitchBob, 0, 0, 'YXZ');
         qTmp.setFromEuler(eTmp);
@@ -90,8 +108,8 @@ function makeDogPack(scene, style, lod, count = 6) {
         for (let li = 0; li < 4; li++) {
           const l = legOffsets[li];
           const a = phase + (l.f > 0 ? 0 : 2.5) + (l.s > 0 ? 0 : 0.55);
-          const upRot = -Math.sin(a) * (0.85 + scramble * 0.35) * amp - (l.f > 0 ? 0.1 : -0.1) * amp;
-          const loRot = Math.max(0, Math.cos(a)) * (1.25 + scramble * 0.25) * amp;
+          const upRot = -Math.sin(a) * (0.85 + scramble * 0.35) * amp - (l.f > 0 ? 0.1 : -0.1) * amp + gather * (l.f > 0 ? 0.22 : -0.18);
+          const loRot = Math.max(0, Math.cos(a)) * (1.25 + scramble * 0.25) * amp + gather * 0.25;
 
           eTmp.set(upRot, 0, 0, 'YXZ');
           qTmp.setFromEuler(eTmp);
@@ -131,15 +149,17 @@ function makeScarf(style, parent, at, len = 1.55) {
   m.castShadow = true;
   m.frustumCulled = false;
   parent.add(m);
-  return (t, speed, steer) => {
-    const spd = clamp(speed / 24, 0.15, 1.5);
+  return (t, speed, steer, floating = 0, windCross = 0, flatBack = 0) => {
+    const spd = clamp(speed / 24, 0.15, 2.2);
     const freq = 4.5 + spd * 7.5;
-    const stretch = mix(0.68, 1.18, clamp(speed / 30, 0, 1));
+    const stretch = mix(0.68, 1.32, clamp(speed / 45, 0, 1)) + flatBack * 0.25;
+    const waveScale = 1 - flatBack * 0.65;
     for (let i = 0; i <= n; i++) {
       const u = i / n;
-      const droop = (1 - clamp(speed / 10, 0, 1)) * -0.35 * u * u;
-      const y = 0.08 * u + droop + Math.sin(u * 7 - t * freq) * (0.06 + 0.08 * spd) * u;
-      const x = Math.sin(u * 5 - t * (freq * 0.72)) * (0.05 + 0.07 * spd) * u - steer * 0.3 * u * u;
+      const droop = (1 - clamp(speed / 10, 0, 1)) * -0.35 * u * u * (1 - flatBack);
+      const floatUp = floating * 0.32 * u;
+      const y = 0.08 * u + droop + floatUp + Math.sin(u * 7 - t * freq) * (0.06 + 0.08 * spd) * u * waveScale;
+      const x = Math.sin(u * 5 - t * (freq * 0.72)) * (0.05 + 0.07 * spd) * u * waveScale - steer * 0.3 * u * u + windCross * 0.42 * u * u * (1 - flatBack * 0.7);
       for (let s = 0; s < 2; s++) {
         a.setXYZ(i * 2 + s, x + (s ? 0.035 : -0.035), y + (s ? 0.095 : -0.095) * (1 - u * 0.18), -u * len * stretch);
       }
@@ -391,6 +411,15 @@ function makeLandmarks(scene, style, isPhone) {
   for (const [dx, dz] of [[-4, -2], [2, -5], [-2, 6]]) {
     k.add('wood', cyl(0.36, 0.45, 0.72, 8), { p: [wx + dx, h(wx + dx, wz + dz) + 0.25, wz + dz] });
   }
+  // Timber wind-flag poles at Your Settlement & Kettle Lake pier (matching wind_fx.js streaming flags!)
+  for (const [fx0, fz0, fh0] of [
+    [PLACES.settlement.x - 5.5, PLACES.settlement.z + 6.5, 3.25],
+    [PLACES.kettleLake.x + 48, PLACES.kettleLake.z + 2.2, 2.65],
+  ]) {
+    const fy0 = h(fx0, fz0);
+    k.add('wood', cyl(0.045, 0.065, fh0, 6), { p: [fx0, fy0 + fh0 * 0.5, fz0] });
+    k.add('iron', ball(0.08, 6), { p: [fx0, fy0 + fh0 + 0.04, fz0] });
+  }
 
   scene.add(k.build(style, { shadow: false }));
 
@@ -589,7 +618,8 @@ function makeReindeerTeam(scene, style, lod) {
       ], 0.018, 8, 5));
     }
   }
-  team.add(hk.build(style, { shadow: false }));
+  const tracesMesh = hk.build(style, { shadow: false });
+  team.add(tracesMesh);
 
   // Instanced 6 articulated reindeer matching runner() in art-direction/js/scenes.js
   const deerSlots = [];
@@ -608,7 +638,7 @@ function makeReindeerTeam(scene, style, lod) {
   const mDeer = new THREE.Matrix4(), mRig = new THREE.Matrix4(), mBody = new THREE.Matrix4();
   const mUp = new THREE.Matrix4(), mLo = new THREE.Matrix4();
   const qTmp = new THREE.Quaternion(), eTmp = new THREE.Euler(0, 0, 0, 'YXZ');
-  const pTmp = V(), sOne = V(1, 1, 1);
+  const pTmp = V(), sOne = V(1, 1, 1), sZero = V(0, 0, 0);
 
   function setGroupMatrix(group, idx, mat) {
     for (const c of group.children) c.setMatrixAt(idx, mat);
@@ -616,8 +646,12 @@ function makeReindeerTeam(scene, style, lod) {
 
   return {
     team,
+    sled,
+    tracesMesh,
+    deerSlots,
     setRiderVisible(v) { rider.visible = v; },
-    update(t, speed, bank, airborne) {
+    setPartsVisible(sledVis, tracesVis) { sled.visible = sledVis; tracesMesh.visible = tracesVis; },
+    update(t, speed, bank, airborne, slotMask = null, slotLeapY = null, riverFlat = 0) {
       if (airborne) {
         sled.position.y = Math.sin(t * 1.4 - 0.8) * 0.16;
         sled.rotation.set(-0.04 + Math.cos(t * 1.4) * 0.03, 0, bank * 0.35, 'YXZ');
@@ -625,15 +659,25 @@ function makeReindeerTeam(scene, style, lod) {
         sled.position.y = 0;
         sled.rotation.set(0, 0, 0, 'YXZ');
       }
-      if (rider.visible) updateScarf(t, airborne ? speed : 3, bank * 1.5);
+      if (rider.visible) updateScarf(t, airborne ? speed : 3, bank * 1.5, 0, 0, riverFlat);
 
       const rate = airborne ? mix(1.3, 1.95, clamp((speed - 18) / 37, 0, 1)) : 0.45;
       const amp = airborne ? 0.84 : 0.05;
       for (let i = 0; i < deerSlots.length; i++) {
+        if (slotMask && !slotMask[i]) {
+          mBody.compose(pTmp.set(0, -500, 0), qTmp.identity(), sZero);
+          setGroupMatrix(bodies, i, mBody);
+          for (let li = 0; li < 4; li++) {
+            setGroupMatrix(upLegs, i * 4 + li, mBody);
+            setGroupMatrix(loLegs, i * 4 + li, mBody);
+          }
+          continue;
+        }
         const d = deerSlots[i];
         const phase = (t + d.ph) * rate * TAU;
-        const dy = airborne ? (0.35 + Math.sin(t * 1.4 + d.oz * 0.14) * 0.28 + d.ox * Math.sin(bank * 0.5)) : 0;
-        const dpitch = airborne ? -0.07 : 0;
+        const leapExtra = slotLeapY ? slotLeapY[i] : 0;
+        const dy = (airborne ? (0.35 + Math.sin(t * 1.4 + d.oz * 0.14) * 0.28 + d.ox * Math.sin(bank * 0.5)) : 0) + leapExtra;
+        const dpitch = airborne ? -0.07 : (leapExtra > 0.1 ? -0.22 : 0);
         const bobY = 0.09 * Math.sin(phase + 0.6) * amp;
         const pitchBob = 0.09 * Math.sin(phase - 0.5) * amp;
 
@@ -737,65 +781,74 @@ function makeSkyLayer(scene, style, isPhone) {
     }
   }
 
-  city.add(k.build(style, { shadow: false }));
+  // Sky City gilded rims & keys print in the 5th ink (gold leaf #e3ac3a) ONLY above the clouds (never on ground/people!)
+  const goldTagCol = new THREE.Color('#ffe830');
+  const skyCityStyle = {
+    ...style,
+    colour: key => (key === 'gold' ? goldTagCol : style.colour(key)),
+  };
+  city.add(k.build(skyCityStyle, { shadow: false }));
   city.position.set(CLOUD_DECK.cityX, CLOUD_DECK.cityY, CLOUD_DECK.cityZ);
   // Rotate PI so Colossus's front (+Z local) & Hall Doorway face -Z (south toward arriving sleigh & settlement),
   // while the giant keys behind his back (-Z local) face +Z (north, unseen unless you fly round behind!)
   city.rotation.y = Math.PI;
   group.add(city);
 
-  // Cloud sea with two deliberate holes:
-  // 1) Over Your Settlement (-160, 480) so looking down reveals your actual built town tiny below!
-  // 2) Over The Camp (-215, 575) with smoke columns rising from the camp chimneys into the clouds!
-  const perPuff = lo ? 18 : 28;
-  const N = perPuff * 3;
+  // Part 7: Monumental, HUGE and FEW cloud shapes matching SKY_CLOUDS (long shelves, towering anvils,
+  // fly-under cloud arches, plus sparse low climb rags), leaving big quiet stretches of empty sky
+  // and open framed holes over Your Settlement (-160, 480) & The Camp (-215, 575)!
+  const cloudSpecs = [];
+  for (const cl of SKY_CLOUDS) {
+    const ca = Math.cos(cl.ryRot), sa = Math.sin(cl.ryRot);
+    const toW = (lx, lz) => [cl.x + lx * ca + lz * sa, cl.z - lx * sa + lz * ca];
+    if (cl.kind === 'shelf') {
+      // Long sweeping cloud shelf composed of 4 huge overlapping sculpted pillows
+      const offsets = [[-0.52, -0.15, 1.0], [-0.15, 0.12, 1.15], [0.26, -0.08, 1.1], [0.58, 0.14, 0.92]];
+      for (let j = 0; j < offsets.length; j++) {
+        const [ox, oz, sc] = offsets[j];
+        const [wx, wz] = toW(ox * cl.rx, oz * cl.rz);
+        cloudSpecs.push({ x: wx, y: cl.y, z: wz, sx: cl.rx * 0.29 * sc, sy: cl.ry * 0.56, sz: cl.rz * 0.34 * sc, ry: cl.ryRot + j * 0.5, ox: 0, oz: 0, oy: 0 });
+      }
+    } else if (cl.kind === 'anvil') {
+      // Monumental flat-topped Anvil: narrow sculpted pedestal + towering overhanging broad shelf cap
+      cloudSpecs.push({ x: cl.x, y: cl.y - cl.ry * 0.35, z: cl.z, sx: cl.rx * 0.24, sy: cl.ry * 0.65, sz: cl.rz * 0.24, ry: cl.ryRot, ox: 0, oz: 0, oy: 0 });
+      for (const [ox, oz, sc] of [[-0.36, 0, 1.0], [0, 0.12, 1.18], [0.38, -0.05, 0.96]]) {
+        const [wx, wz] = toW(ox * cl.rx, oz * cl.rz);
+        cloudSpecs.push({ x: wx, y: cl.y + cl.ry * 0.42, z: wz, sx: cl.rx * 0.32 * sc, sy: cl.ry * 0.26, sz: cl.rz * 0.36 * sc, ry: cl.ryRot + ox, ox: 0, oz: 0, oy: 0 });
+      }
+    } else if (cl.kind === 'arch') {
+      // Giant fly-under Cloud Arch: 7 monumental arch-stones forming a real sweeping tunnel you can soar UNDER!
+      for (let j = 0; j < 7; j++) {
+        const u = (j / 6) * 2 - 1; // -1..+1 across span
+        const lx = u * cl.span * 0.48;
+        const ay = cl.y + cl.height * (1 - u * u * 0.88);
+        const [wx, wz] = toW(lx, 0);
+        const sc = 1.0 - Math.abs(u) * 0.18;
+        cloudSpecs.push({ x: wx, y: ay, z: wz, sx: cl.thick * 0.58 * sc, sy: cl.thick * 0.46 * sc, sz: cl.thick * 0.62 * sc, ry: cl.ryRot + u * 0.3, ox: 0, oz: 0, oy: 0 });
+      }
+    }
+  }
+  // 6 sparse low-altitude cloud rags passed during the first seconds of the climb (y = 130..175)
+  const ragSpots = [[-60, 138, 360, 14], [95, 148, 440, 16], [-130, 160, 520, 15], [40, 155, 610, 15], [-45, 172, 260, 14], [120, 168, 310, 15]];
+  for (let i = 0; i < ragSpots.length; i++) {
+    const [x, y, z, s] = ragSpots[i];
+    cloudSpecs.push({ x, y, z, sx: s, sy: s * 0.28, sz: s * 0.85, ry: i * 1.1, ox: 0, oz: 0, oy: 0, rag: true });
+  }
+
+  const perPuff = Math.ceil(cloudSpecs.length / 3);
   const puffs = ['puffA', 'puffB', 'puffC'].map(p => {
     const g = get(p, 'lo').build(style, { count: perPuff, shadow: false });
     g.children.forEach(m => { m.castShadow = false; m.receiveShadow = false; });
     group.add(g);
     return g;
   });
-
-  const settleHole = [PLACES.settlement.x, PLACES.settlement.z, 76];
-  const campHole = [PLACES.camp.x, PLACES.camp.z, 54];
-  const cloudSpecs = [];
-  for (let i = 0; i < N; i++) {
-    let x, y, z, s, sy;
-    if (i < 6) {
-      // High solitary sculpted puffs like the iconic floating puff in clouds-woodcut.jpg
-      const presets = [
-        [-75, 336, 535, 9.5], [105, 344, 590, 10.5], [-140, 348, 690, 12],
-        [150, 334, 460, 11], [-220, 340, 410, 11.5], [90, 352, 740, 10],
-      ];
-      [x, y, z, s] = presets[i];
-      sy = 0.82;
-    } else {
-      // Wide sea of cloud banks covering the valley floor below the city (y = 266..286)
-      const u = (i - 6) / (N - 6);
-      const ang = i * 2.39996; // golden angle for uniform organic coverage
-      const rad = 32 + Math.sqrt(u) * 410;
-      x = Math.cos(ang) * rad - 40;
-      z = 550 + Math.sin(ang) * rad * 0.92;
-      y = 266 + hash(i, 3) * 18;
-      s = 13.5 + hash(i, 4) * 14.0;
-      sy = 0.44 + hash(i, 5) * 0.16;
-
-      // Push clouds cleanly outward around BOTH holes so looking down gives an unobstructed framed view!
-      for (const [hx, hz, hr] of [settleHole, campHole]) {
-        const dx = x - hx, dz = z - hz;
-        const d = Math.hypot(dx, dz);
-        if (d < hr) {
-          const push = (hr + 8 + hash(i, 7) * 16) / Math.max(d, 1);
-          x = hx + dx * push;
-          z = hz + dz * push;
-        }
-      }
-      // Keep the underside right next to the city terraces dramatic & below deck
-      const dc = Math.hypot(x - CLOUD_DECK.cityX, z - CLOUD_DECK.cityZ);
-      if (dc < 52) y = Math.min(y, 274);
-    }
-    cloudSpecs.push({ x, y, z, s, sy, ry: hash(i, 6) * TAU, drift: (hash(i, 8) - 0.5) * 0.8 });
-    place(puffs[i % 3], Math.floor(i / 3), [x, y, z], cloudSpecs[i].ry, [s, s * sy, s]);
+  for (let i = 0; i < cloudSpecs.length; i++) {
+    const c = cloudSpecs[i];
+    place(puffs[i % 3], Math.floor(i / 3), [c.x, c.y, c.z], c.ry, [c.sx, c.sy, c.sz]);
+  }
+  for (let p = 0; p < 3; p++) {
+    const used = Math.floor((cloudSpecs.length - 1 - p) / 3) + 1;
+    for (const ch of puffs[p].children) ch.count = Math.max(0, used);
   }
 
   // Tall smoke columns rising from the Camp chimneys all the way up through the cloud hole (y = 65..285)
@@ -807,24 +860,44 @@ function makeSkyLayer(scene, style, isPhone) {
   return {
     group,
     city,
-    update(t, active) {
+    update(t, active, player = null, dt = 1 / 60) {
       group.visible = active;
       if (!active) return;
       city.position.y = CLOUD_DECK.cityY + Math.sin(t * 0.35) * 0.25;
-      // Gentle cloud breath
-      for (let i = 0; i < 6; i++) {
+      // Cloud reaction: flying through a cloud smoothly parts/opens nearby cloud masses around the sleigh, then slowly closes!
+      const relax = 1 - Math.exp(-1.1 * dt);
+      for (let i = 0; i < cloudSpecs.length; i++) {
         const c = cloudSpecs[i];
-        place(puffs[i % 3], Math.floor(i / 3), [c.x + Math.sin(t * 0.08 + i) * 6, c.y, c.z], c.ry, [c.s, c.s * c.sy, c.s]);
+        let targetOX = 0, targetOZ = 0, targetOY = 0;
+        if (player && player.mode === 'flying') {
+          const dx = c.x - player.x, dy = c.y - player.y, dz = c.z - player.z;
+          const hitR = Math.max(c.sx, c.sz) * 2.1 + 14;
+          const dXZ = Math.hypot(dx, dz);
+          if (dXZ < hitR && Math.abs(dy) < c.sy * 2.2 + 10) {
+            const push = (hitR - dXZ) * 0.72;
+            const inv = 1 / Math.max(dXZ, 0.5);
+            targetOX = dx * inv * push;
+            targetOZ = dz * inv * push;
+            targetOY = dy >= 0 ? push * 0.22 : -push * 0.22;
+          }
+        }
+        c.ox += (targetOX - c.ox) * (targetOX !== 0 ? 1 - Math.exp(-5.5 * dt) : relax);
+        c.oz += (targetOZ - c.oz) * (targetOZ !== 0 ? 1 - Math.exp(-5.5 * dt) : relax);
+        c.oy += (targetOY - c.oy) * (targetOY !== 0 ? 1 - Math.exp(-5.5 * dt) : relax);
+        const breath = Math.sin(t * 0.08 + i) * 1.8;
+        place(puffs[i % 3], Math.floor(i / 3), [c.x + c.ox + breath, c.y + c.oy, c.z + c.oz], c.ry, [c.sx, c.sy, c.sz]);
       }
+      const wCamp = windAt(PLACES.camp.x, 140, PLACES.camp.z, t);
+      const wL = Math.hypot(wCamp.vx, wCamp.vz) || 1;
       campPlumes.fill(i => {
         const a = (t * 0.032 + hash(i, 1)) % 1;
         const c = i % 3;
         const cx = PLACES.camp.x + [-16, 6, 22][c];
         const cz = PLACES.camp.z + [18, 24, 8][c];
         return [
-          cx + a * 26 + Math.sin(i + t * 0.25) * a * 8,
+          cx + (wCamp.vx / wL) * a * 34 + Math.sin(i + t * 0.25) * a * 6,
           66 + a * 222,
-          cz + (hash(i, 2) - 0.5) * a * 18,
+          cz + (wCamp.vz / wL) * a * 34 + (hash(i, 2) - 0.5) * a * 12,
           3.2 + a * 16,
           0.42 * (1 - a) * smooth(0, 0.08, a),
         ];
@@ -1370,6 +1443,11 @@ export function createWorld(isPhone) {
   const skyLayer = makeSkyLayer(scene, DAY, isPhone);
   const reindeerTeam = makeReindeerTeam(scene, DAY, lod);
   reindeerTeam.team.visible = false;
+  const launchFX = createLaunchFX(scene, DAY, isPhone, lod);
+  const windFX = createWindFX(scene, DAY, isPhone);
+  let pinesBent = false;
+  const bendM = new THREE.Matrix4(), bendQ = new THREE.Quaternion(), bendQ2 = new THREE.Quaternion();
+  const bendAxis = V(), bendP = V(), bendS = V(), campProj = V();
 
   // Sleigh + riding musher + unasked crimson ribbon (appears once on the gate list!) + 6 huskies + ropes
   const sledGroup = new THREE.Group();
@@ -1589,6 +1667,7 @@ export function createWorld(isPhone) {
     campSheds: landmarks.campSheds,
     people,
     town,
+    finishUniforms: { wake: 0, frost: 0, breakFlash: 0, goldAmt: 0, frostGap: [0.5, 0.52] },
     applyMood,
     setCloudDome,
     enterBunker(resident) {
@@ -1643,15 +1722,17 @@ export function createWorld(isPhone) {
       poolDirty = false;
     },
     precompile(renderer) {
-      const sv = skyLayer.group.visible, rv = reindeerTeam.team.visible;
+      const sv = skyLayer.group.visible, rv = reindeerTeam.team.visible, lv = launchFX.root.visible;
       skyLayer.group.visible = true;
       reindeerTeam.team.visible = true;
+      launchFX.root.visible = true;
       renderer.compile(scene, camera);
       renderer.compile(santaHall.scene, camera);
       skyLayer.group.visible = sv;
       reindeerTeam.team.visible = rv;
+      launchFX.root.visible = lv;
     },
-    sync(player, t, reducedMotion = false, rules = null, dt = 1 / 60) {
+    sync(player, t, reducedMotion = false, rules = null, dt = 1 / 60, launch = null) {
       updateGround(player.x, player.z);
       queueChunksAround(player.x, player.z);
       stepStreamBudget();
@@ -1673,7 +1754,9 @@ export function createWorld(isPhone) {
       lampMesh.visible = !highAlt;
       rockMesh.visible = !highAlt;
       if (smallFindsMesh) smallFindsMesh.visible = !highAlt;
-      skyLayer.update(t, player.y > 70 || isFlying || isTerrace);
+      skyLayer.update(t, player.y > 105 || isFlying || isTerrace, player, dt);
+      const stormClimb = isFlying && !aboveClouds && player.y >= CLOUD_DECK.bottomY - 30;
+      windFX.update({ player, t, dt, reducedMotion, inside: world.inside, aboveClouds, stormClimb });
 
       // Fix #8: Track sky dome Y with player elevation so the bright horizon band stays cleanly at eye level across every ridge!
       const skyKey = (currentMood === 'day' && useCloudDome) ? 'clouds' : currentMood;
@@ -1691,19 +1774,87 @@ export function createWorld(isPhone) {
         landmarks.updateCampLamps(campLitLamps(rules));
       }
       if (inSantaHall) {
+        world.finishUniforms.wake = 0;
+        world.finishUniforms.frost = 0;
+        world.finishUniforms.breakFlash = 0;
+        world.finishUniforms.goldAmt = 0;
         santaHall.update(t, dt, reducedMotion);
         return;
       }
       if (activeBunker) {
+        world.finishUniforms.wake = 0;
+        world.finishUniforms.frost = 0;
+        world.finishUniforms.breakFlash = 0;
+        world.finishUniforms.goldAmt = 0;
         bunkerInterior.host.rotation.y = Math.atan2(interiorPlayer.x - 0.35, interiorPlayer.z + 2.0);
         return;
       }
+
+      // Part 5 & 6 woodcut finishing uniforms (all strictly 0 in normal valley play!)
+      const fu = world.finishUniforms;
+      fu.wake = launch ? launch.wake : 0;
+      fu.frost = launch ? (reducedMotion ? launch.frostMelt : launch.frostAmt) : 0;
+      fu.breakFlash = (launch && !reducedMotion) ? launch.breakFlash : 0;
+      // 5th ink (gold leaf #e3ac3a): ONLY above the clouds, NEVER on ground, people, or buttons!
+      fu.goldAmt = (aboveClouds && !world.inside) ? clamp(launch ? launch.wake : 1, 0, 1) : 0.0;
+      // Beat 4 (SILENCE): if the camp ridge is inside the camera view, the last clear frosted gap subtly frames it!
+      let gapX = 0.5, gapY = 0.52;
+      if (launch && launch.silenceAmt > 0.05) {
+        campProj.set(PLACES.camp.x, h(PLACES.camp.x, PLACES.camp.z) + 12, PLACES.camp.z).project(camera);
+        if (campProj.z < 1 && Math.abs(campProj.x) < 0.78 && campProj.y > -0.72 && campProj.y < 0.78) {
+          gapX = mix(0.5, clamp(campProj.x * 0.5 + 0.5, 0.24, 0.76), launch.silenceAmt);
+          gapY = mix(0.52, clamp(campProj.y * 0.5 + 0.5, 0.28, 0.74), launch.silenceAmt);
+        }
+      }
+      fu.frostGap[0] = gapX;
+      fu.frostGap[1] = gapY;
 
       // Shadow frustum tightly follows player (within 22m)
       const fx = Math.sin(player.yaw), fz = Math.cos(player.yaw);
       sunTarget.set(player.x + fx * 3, player.y, player.z + fz * 3);
       sun.target.position.copy(sunTarget);
       sun.position.copy(sunTarget).addScaledVector(sunVec, shadowR * 3);
+
+      // Update Part 5 Launch build-up 3D visual choreography
+      const lfx = launchFX.update({ launch, player, camera, reindeerTeam, t, reducedMotion, sunVec });
+
+      // Bend nearby pines with the live global wind (Part 7), launch wind (Beat 2-5), and Beat 6 ground blast!
+      const wPines = windAt(player.x, player.y, player.z, reducedMotion ? 0 : t);
+      const ambientLean = (!reducedMotion && !highAlt) ? (0.045 + wPines.gust * 0.085) * (currentMood === 'storm' ? 1.85 : 1.0) : 0;
+      if (lfx.pineBend > 0.01 || lfx.blastRadius > 0.1 || ambientLean > 0.01) {
+        pinesBent = true;
+        const nBend = Math.min(activeTrees.length, isPhone ? 44 : 74);
+        const wLenP = Math.hypot(wPines.vx, wPines.vz) || 1;
+        const ambAxisX = wPines.vz / wLenP, ambAxisZ = -wPines.vx / wLenP;
+        const wAxisX = fz, wAxisZ = -fx;
+        for (let i = 0; i < nBend; i++) {
+          const tr = activeTrees[i];
+          const dP = Math.hypot(tr.x - player.x, tr.z - player.z);
+          let tilt = ambientLean * (0.75 + 0.35 * Math.sin(t * 2.1 + tr.x * 0.08 + tr.z * 0.06));
+          let axX = ambAxisX, axZ = ambAxisZ;
+          const launchTilt = lfx.pineBend * clamp(1 - dP / 72, 0, 1);
+          if (launchTilt > tilt) { tilt = launchTilt; axX = wAxisX; axZ = wAxisZ; }
+          if (lfx.blastOrigin && lfx.blastRadius > 0.5) {
+            const dx = tr.x - lfx.blastOrigin.x, dz = tr.z - lfx.blastOrigin.z;
+            const dB = Math.hypot(dx, dz) || 1;
+            const waveProx = clamp(1 - Math.abs(dB - lfx.blastRadius) / 14, 0, 1) * clamp(1 - dB / 56, 0, 1);
+            if (waveProx > 0.05) {
+              axX = dz / dB; axZ = -dx / dB;
+              tilt = Math.max(tilt, waveProx * 1.05);
+            }
+          }
+          bendAxis.set(axX, 0, axZ).normalize();
+          bendQ.setFromAxisAngle(bendAxis, tilt);
+          bendQ2.setFromAxisAngle(UP, tr.ry);
+          bendQ.multiply(bendQ2);
+          bendM.compose(bendP.set(tr.x, tr.y, tr.z), bendQ, bendS.set(tr.sx, tr.sy, tr.sx));
+          for (const c of pineMesh.children) c.setMatrixAt(i, bendM);
+        }
+        for (const c of pineMesh.children) c.instanceMatrix.needsUpdate = true;
+      } else if (pinesBent) {
+        pinesBent = false;
+        poolDirty = true;
+      }
 
       // Move the 4 white PointLights to the nearest lamps/fire at Night and Storm (OFF in Day!)
       const warm = world.style.light.warm || 0;
@@ -1746,73 +1897,84 @@ export function createWorld(isPhone) {
         }
       }
 
-      // Position husky sleigh & dogs (hidden while flying or on Sky City terrace to keep draw calls low)
+      // Position husky sleigh & dogs (hidden while flying, on terrace, or replaced by swan sleigh in Beat 5/6)
       const anchor = player.mode === 'sleigh' ? player : player.sleigh;
       const showHuskyTeam = !isFlying && !isTerrace;
-      sledGroup.visible = showHuskyTeam;
-      ropes.setVisible(showHuskyTeam);
+      sledGroup.visible = showHuskyTeam && !lfx.hideSled;
+      ropes.setVisible(showHuskyTeam && !lfx.hideSled && !(launch && launch.changeAmt > 0.02));
       if (showHuskyTeam) {
         sledGroup.position.set(anchor.x, anchor.y + 0.02, anchor.z);
         sledGroup.rotation.set(anchor.pitch, anchor.yaw, anchor.roll, 'YXZ');
       }
 
       const onSleigh = player.mode === 'sleigh';
-      riderMusher.visible = onSleigh;
+      riderMusher.visible = onSleigh && !lfx.hideSled;
       skierGroup.visible = player.mode === 'skis';
       footGroup.visible = player.mode === 'foot' || isTerrace;
 
-      // Reindeer sleigh: visible when flying, parked on Sky City terrace, or waiting in the snow once arrived!
-      const deerReady = !!(rules?.reindeerArrived || rules?.gateUnlocked);
-      const showDeer = isFlying || isTerrace || deerReady;
-      reindeerTeam.team.visible = showDeer;
-      if (showDeer) {
-        if (isFlying) {
-          reindeerTeam.team.position.set(player.x, player.y, player.z);
-          reindeerTeam.team.rotation.set(player.pitch, player.yaw, player.roll * 0.55, 'YXZ');
-          reindeerTeam.setRiderVisible(true);
-          reindeerTeam.update(t, player.speed, player.roll, true);
-        } else if (isTerrace) {
-          reindeerTeam.team.position.set(CLOUD_DECK.cityX + 9.5, CLOUD_DECK.cityY + 0.12, CLOUD_DECK.cityZ - 17.2);
-          reindeerTeam.team.rotation.set(0, -1.05, 0, 'YXZ');
-          reindeerTeam.setRiderVisible(false);
-          reindeerTeam.update(t, 0, 0, false);
-        } else {
-          const rs = CLOUD_DECK.reindeerSpot;
-          reindeerTeam.team.position.set(rs.x, h(rs.x, rs.z) + 0.05, rs.z);
-          reindeerTeam.team.rotation.set(0, 0.45, 0, 'YXZ');
-          reindeerTeam.setRiderVisible(false);
-          reindeerTeam.update(t, 0, 0, false);
+      // Reindeer sleigh: visible when flying, parked on Sky City terrace, waiting in the snow, OR printing in Beat 5/6!
+      if (!lfx.overrideDeer) {
+        const deerReady = !!(rules?.reindeerArrived || rules?.gateUnlocked);
+        const showDeer = isFlying || isTerrace || deerReady;
+        reindeerTeam.team.visible = showDeer;
+        if (showDeer) {
+          reindeerTeam.setPartsVisible(true, true);
+          if (isFlying) {
+            reindeerTeam.team.position.set(player.x, player.y, player.z);
+            reindeerTeam.team.rotation.set(player.pitch, player.yaw, player.roll * 0.55, 'YXZ');
+            reindeerTeam.setRiderVisible(true);
+            reindeerTeam.update(t, player.speed, player.roll, true, null, null, player.riverBlend || 0);
+          } else if (isTerrace) {
+            reindeerTeam.team.position.set(CLOUD_DECK.cityX + 9.5, CLOUD_DECK.cityY + 0.12, CLOUD_DECK.cityZ - 17.2);
+            reindeerTeam.team.rotation.set(0, -1.05, 0, 'YXZ');
+            reindeerTeam.setRiderVisible(false);
+            reindeerTeam.update(t, 0, 0, false);
+          } else {
+            const rs = CLOUD_DECK.reindeerSpot;
+            reindeerTeam.team.position.set(rs.x, h(rs.x, rs.z) + 0.05, rs.z);
+            reindeerTeam.team.rotation.set(0, 0.45, 0, 'YXZ');
+            reindeerTeam.setRiderVisible(false);
+            reindeerTeam.update(t, 0, 0, false);
+          }
         }
       }
 
+      const rxPlayer = Math.cos(player.yaw), rzPlayer = -Math.sin(player.yaw);
+      const windCross = clamp((wPines.vx * rxPlayer + wPines.vz * rzPlayer) / 14, -1.2, 1.2);
       if (onSleigh) {
+        // Part 2 & Part 5 Beat 1: Musher crouches deeply into jump hold or launch gathering; scarf obeys wind!
+        const gatherCrouch = launch ? launch.gatherAmt : 0;
+        riderMusher.position.y = 0.06 - (player.crouch || 0) * 0.16 - gatherCrouch * 0.24;
         riderMusher.rotation.z = -player.steerVisual * 0.16;
-        riderMusher.rotation.x = clamp(player.speed / 36, 0, 1) * 0.14;
-        updateRiderScarf(t, player.speed, player.steerVisual);
+        riderMusher.rotation.x = clamp(player.speed / 36, 0, 1) * 0.14 + (player.crouch || 0) * 0.24 + gatherCrouch * 0.42;
+        updateRiderScarf(t, player.speed + (launch ? launch.windAmt * 22 : 0), player.steerVisual, player.grounded ? 0 : 1, windCross);
       } else if (player.mode === 'skis') {
         const hbRoll = player.herringbone > 0 && player.speed < 5 ? Math.sin(player.herringbone) * 0.12 : 0;
         const tuckPitch = player.tucking ? 0.24 : 0;
         skierGroup.position.set(player.x, player.y + 0.02, player.z);
         skierGroup.rotation.set(player.pitch + tuckPitch, player.yaw, player.roll + hbRoll, 'YXZ');
-        updateSkierScarf(t, player.speed, player.steerVisual);
+        updateSkierScarf(t, player.speed, player.steerVisual, 0, windCross);
       } else if (player.mode === 'foot' || isTerrace) {
         const bob = player.grounded ? Math.abs(Math.sin(player.walkCycle)) * 0.07 * clamp(player.speed / 3, 0, 1) : 0;
         footGroup.position.set(player.x, player.y + bob, player.z);
         footGroup.rotation.set(0, player.yaw, Math.sin(player.walkCycle) * 0.05 * clamp(player.speed / 3, 0, 1), 'YXZ');
-        updateFootScarf(t, player.speed + 2, player.steerVisual);
+        updateFootScarf(t, player.speed + 2, player.steerVisual, 0, windCross);
       }
 
-      // Update instanced 6-husky pack + dynamic harness ropes anchored to the sleigh
-      dogPack.setVisible(showHuskyTeam);
-      if (showHuskyTeam) {
-        dogPack.update(player.dogs, player, t);
+      // Update instanced 6-husky pack + dynamic harness ropes (taut during Gathering, slack in jumps!)
+      dogPack.setVisible(showHuskyTeam && !(launch && launch.breakAmt > 0.01));
+      if (showHuskyTeam && !(launch && launch.breakAmt > 0.01)) {
+        dogPack.update(player.dogs, player, t, lfx.dogOpts);
         const afx = Math.sin(anchor.yaw), afz = Math.cos(anchor.yaw);
         const bowX = anchor.x + afx * 1.72, bowY = anchor.y + 0.52, bowZ = anchor.z + afz * 1.72;
+        const tautGather = launch && launch.gatherAmt > 0.05;
+        const slackDip = tautGather ? -0.02 : (onSleigh ? (player.ropeSlack || 0) : 0) * 0.36;
         const spine = [[bowX, bowY, bowZ]];
         for (let row = 0; row < 3; row++) {
           const dA = player.dogs.find(d => d.row === row && d.side === 1);
           const dB = player.dogs.find(d => d.row === row && d.side === -1);
-          const mx = (dA.x + dB.x) * 0.5, mz = (dA.z + dB.z) * 0.5, my = (dA.y + dB.y) * 0.5 + 0.56;
+          const mx = (dA.x + dB.x) * 0.5, mz = (dA.z + dB.z) * 0.5;
+          const my = (dA.y + dB.y) * 0.5 + 0.56 - slackDip * (row === 1 ? 1.15 : 0.75);
           spine.push([mx, my, mz]);
           ropes.set(row, spine[row][0], spine[row][1], spine[row][2], mx, my, mz);
           const baseIdx = 3 + row * 2;
@@ -1831,10 +1993,15 @@ export function createWorld(isPhone) {
         const ag = (t * (1.5 + spFactor * 0.9) + (i / n) * 7.3 + hash(i, 1)) % 1;
         const k = hash(i, 3);
         const side = i % 2 ? 1 : -1;
-        if (landAmt > 0.05 && i % 3 === 0) {
-          const ang = hash(i, 6) * TAU;
-          const rad = (0.5 + ag * 4.2) * landAmt;
-          return [player.x + Math.cos(ang) * rad, player.y + (1.4 + k * 1.4) * ag * landAmt - 1.3 * ag * ag, player.z + Math.sin(ang) * rad, 0.28 + ag * 0.95 * landAmt, 0.8 * landAmt * (1 - ag)];
+        if (landAmt > 0.05 && i % 2 === 0) {
+          // Part 2: Carved symmetrical fan of bare-paper snow bursting outward to both sides of the runners!
+          const sideSign = i % 4 === 0 ? 1 : -1;
+          const fanSpread = (0.45 + k * 0.55) * sideSign;
+          const backSweep = -0.35 - k * 1.8;
+          const outDist = (0.7 + ag * 5.2) * landAmt;
+          const ex = player.x + rx * (fanSpread * outDist) + fx * (backSweep * ag * landAmt);
+          const ez = player.z + rz * (fanSpread * outDist) + fz * (backSweep * ag * landAmt);
+          return [ex, player.y + (1.7 + k * 1.6) * ag * landAmt - 1.5 * ag * ag, ez, 0.34 + ag * 1.15 * landAmt, 0.88 * landAmt * (1 - ag)];
         }
         if (!player.grounded || (spFactor < 0.05 && landAmt <= 0.05)) {
           return [player.x, player.y - 40, player.z, 0, 0];
@@ -1850,11 +2017,19 @@ export function createWorld(isPhone) {
         return [bx - fx * back * ag + rx * kickLat * ag, player.y + up * ag - 1.45 * ag * ag, bz - fz * back * ag + rz * kickLat * ag, 0.1 + ag * (0.45 + driftBoost * 0.3), 0.62 * clamp(spFactor, 0, 1) * (1 - ag)];
       });
 
-      // Sparse 3D rushing snow crystals (stronger in Storm; silent calm above the clouds; off in reduced motion)
+      // Sparse 3D rushing snow crystals (Beat 1: hangs then falls UPWARDS; Storm: rushing; calm above clouds; off in reduced motion)
       const inStorm = currentMood === 'storm';
-      const showWind = !reducedMotion && !aboveClouds && (player.speed > 9 || inStorm);
+      const upSnow = launch && launch.upSnowAmt > 0.02;
+      const showWind = !reducedMotion && !aboveClouds && (player.speed > 9 || inStorm || upSnow);
       wind.fill(i => {
         if (!showWind) return [player.x, player.y - 40, player.z, 0, 0];
+        if (upSnow) {
+          const rise = smooth(0.55, 1.10, launch.tEff || 0);
+          const ahead = (hash(i, 4) - 0.3) * 26;
+          const across = (hash(i, 1) - 0.5) * 24;
+          const upY = (hash(i, 2) * 8.5 + (launch.ribbonTime || 0) * rise * 3.8) % 8.5;
+          return [player.x + fx * ahead + rx * across, player.y + 0.25 + upY, player.z + fz * ahead + rz * across, 0.08 + hash(i, 5) * 0.07, 0.88 * launch.upSnowAmt];
+        }
         const span = 34;
         const spd = inStorm ? Math.max(18, player.speed + 8) : (player.speed + 4);
         const ahead = 26 - ((t * (spd + hash(i, 3) * 6) + hash(i, 4) * span) % span);
@@ -1881,19 +2056,22 @@ export function createWorld(isPhone) {
         ];
       });
 
-      // Rising smoke beacon from Your Settlement fire & chimneys + Camp chimneys
+      // Rising smoke beacon from Your Settlement fire & chimneys + Camp chimneys obeying global windAt()!
       const smokeSources = [
         { x: PLACES.settlement.x, y: h(PLACES.settlement.x, PLACES.settlement.z) + 1.2, z: PLACES.settlement.z, rise: 38, size: 2.2 },
         ...town.chimneySources,
         ...landmarks.chimneys.map(([cx, cz]) => ({ x: cx, y: h(cx, cz) + 14.0, z: cz, rise: 32, size: 3.4 })),
       ];
+      const wSmLen = Math.hypot(wPines.vx, wPines.vz) || 1;
+      const smDx = wPines.vx / wSmLen, smDz = wPines.vz / wSmLen;
       smoke.fill(i => {
         const a = (t * 0.055 + hash(i, 1)) % 1;
         const src = smokeSources[i % smokeSources.length];
+        const drift = a * (10 + wPines.speed * 0.9);
         return [
-          src.x + a * 9 + Math.sin(i + t * 0.4) * a * 2.5,
+          src.x + smDx * drift + Math.sin(i + t * 0.4) * a * 2.0,
           src.y + a * src.rise,
-          src.z + (hash(i, 2) - 0.5) * a * 4,
+          src.z + smDz * drift + (hash(i, 2) - 0.5) * a * 2.5,
           0.6 + a * src.size,
           0.45 * (1 - a) * smooth(0, 0.1, a),
         ];

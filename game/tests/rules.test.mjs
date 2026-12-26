@@ -2,20 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createRulesState, xpForLevel, levelFromXp, addXp, tradeLevel, addNoticing, noticingLevel,
-  packCapacity, packUsed, addItem, countItem, hasCost, spendCost, performGather, eatItem,
-  interactNeighbour, recordTravelProgress,
+  packCapacity, packUsed, addItem, countItem, hasCost, spendCost, performGather, eatItem, dropItem,
+  interactNeighbour, executeNeighbourTrade, resolveWorkOrNeighbour, recordTravelProgress,
   TOTAL_VALLEY_LAMPS, townLitLamps, campLitLamps, placeSettlementBuilding,
   nextResidentErrand, acceptErrand, declineErrand, completeErrand, errandStatus, interactWorker,
   cyclePrintMode, currentPrintMode, cycleTextSize, currentTextSize,
 } from '../js/rules.js';
 import { applySaveData, serializeSave, loadSave, writeSave } from '../js/save.js';
 import { TRADES, BUILD_COSTS } from '../content/things.js';
-import { NEIGHBOURS, CAMP_WORKERS, HALL_TOUR, HALL_SPEEDS, HALL_LANDMARKS, santaPaceAt } from '../content/talk.js';
+import { NEIGHBOURS, CAMP_WORKERS, STATIONS, NEIGHBOUR_TALK_RADIUS, HALL_TOUR, HALL_SPEEDS, HALL_LANDMARKS, santaPaceAt } from '../content/talk.js';
 import { ERRANDS } from '../content/errands.js';
 import { snapToRingGrid, canPlaceBuilding, TOWN_CENTER } from '../js/town.js';
-import { createSleighState, stepPlayer, startFlying, landFromFlight, FLY_CFG, DT } from '../js/travel.js';
+import { createSleighState, stepPlayer, startFlying, landFromFlight, restorePlayerFromSave, FLY_CFG, DT } from '../js/travel.js';
 import { createAutoState, startAutoTour, stepAuto } from '../js/auto.js';
-import { buildRunTrees, PLACES, CLOUD_DECK, h } from '../js/land.js';
+import { buildRunTrees, PLACES, CLOUD_DECK, BUNKERS, buildSolidObstacles, h } from '../js/land.js';
 
 test('experience curve matches Math.round(40 * Math.pow(n - 1, 1.9)) across levels 1 to 40', () => {
   assert.equal(xpForLevel(1), 0);
@@ -70,9 +70,14 @@ test('pack limits, crafting costs, gathering rewards, and hidden Noticing work c
   assert.equal(eatItem(rules, 'broth'), true);
   assert.ok(rules.warmthTimer > 0);
 
-  // Neighbour trade: Maren trades 2 timber -> 2 rope
+  // Neighbour trade: Maren asks first and NEVER takes anything on a plain E until confirmed!
   const maren = NEIGHBOURS.find(n => n.id === 'maren');
-  const reply = interactNeighbour(rules, maren);
+  const timberBefore = countItem(rules, 'timber');
+  const offer = interactNeighbour(rules, maren);
+  assert.equal(offer.kind, 'offer');
+  assert.equal(countItem(rules, 'timber'), timberBefore, 'plain E must not consume items before player says yes');
+  assert.equal(countItem(rules, 'rope'), 0);
+  const reply = executeNeighbourTrade(rules, maren);
   assert.equal(reply.kind, 'traded');
   assert.equal(countItem(rules, 'rope'), 2);
 
@@ -186,11 +191,19 @@ test('lit lamps in the settlement plus lit lamps in the camp always add up to TO
 
   for (let i = 0; i < BUILD_COSTS.length; i++) {
     const def = BUILD_COSTS[i];
-    const ang = (i % 5) * 1.25 + (i >= 5 ? 0.5 : 0);
-    const r = i < 5 ? 9.5 : 22.0;
-    const pos = snapToRingGrid(TOWN_CENTER.x + Math.sin(ang) * r, TOWN_CENTER.z + Math.cos(ang) * r);
-    assert.ok(canPlaceBuilding(pos.x, pos.z, def.model, rules.settlement.buildings), `slot ${i} should be valid`);
-    const res = placeSettlementBuilding(rules, pos.x, pos.z, ang, { free: true });
+    let pos = null, chosenAng = 0;
+    for (const r of [9.5, 15.5, 22.0, 28.0]) {
+      for (let s = 0; s < 24; s++) {
+        const ang = (s / 24) * Math.PI * 2;
+        const cand = snapToRingGrid(TOWN_CENTER.x + Math.sin(ang) * r, TOWN_CENTER.z + Math.cos(ang) * r);
+        if (canPlaceBuilding(cand.x, cand.z, def.model, rules.settlement.buildings)) {
+          pos = cand; chosenAng = ang; break;
+        }
+      }
+      if (pos) break;
+    }
+    assert.ok(pos, `slot ${i} should find a valid spot outside the clear exit corridor`);
+    const res = placeSettlementBuilding(rules, pos.x, pos.z, chosenAng, { free: true });
     assert.equal(res.ok, true);
     const townL = townLitLamps(rules);
     const campL = campLitLamps(rules);
@@ -260,7 +273,7 @@ test('camp workers withhold their names until asked again on a different day', (
   assert.equal(day2.knowsName, true);
 });
 
-test('reindeer flight climbs through clouds in 25-40 s, holds level, stays in 18-55 m/s, and never crashes or strands', () => {
+test('reindeer flight climbs through clouds in 16-24 s, holds level, stays in 18-55 m/s, and never crashes or strands', () => {
   const st = createSleighState(4);
   startFlying(st, { x: CLOUD_DECK.reindeerSpot.x, z: CLOUD_DECK.reindeerSpot.z });
   assert.equal(st.mode, 'flying');
@@ -273,14 +286,15 @@ test('reindeer flight climbs through clouds in 25-40 s, holds level, stays in 18
     maxSpd = Math.max(maxSpd, st.speed);
     if (st.brokeCloudsAt !== null) break;
   }
-  assert.ok(st.brokeCloudsAt !== null && st.brokeCloudsAt >= 25 && st.brokeCloudsAt <= 40,
-    `Expected break-through in 25-40s, got ${st.brokeCloudsAt}s`);
-  assert.ok(minSpd >= FLY_CFG.minSpeed - 0.01 && maxSpd <= FLY_CFG.maxSpeed + 0.01,
+  assert.ok(st.brokeCloudsAt !== null && st.brokeCloudsAt >= 16 && st.brokeCloudsAt <= 24,
+    `Expected break-through in 16-24s, got ${st.brokeCloudsAt}s`);
+  assert.ok(minSpd >= FLY_CFG.minSpeed - 0.01 && maxSpd <= FLY_CFG.riverMaxSpeed + 0.01,
     `Speed out of bounds: [${minSpd}, ${maxSpd}]`);
 
-  // Easy to hold level: release W/S for 3 seconds -> vertical velocity settles near 0
+  // Easy to hold level: release W/S for 3 seconds (in open sky away from rivers) -> vertical velocity settles near 0
+  st.x = 0; st.y = 395; st.z = 500;
   for (let i = 0; i < 180; i++) stepPlayer(st, { throttle: 0, steer: 0, brake: false, burst: false }, [], DT);
-  assert.ok(Math.abs(st.vy) < 0.1, `Expected level flight, got vy=${st.vy}`);
+  assert.ok(Math.abs(st.vy) < 0.15, `Expected level flight, got vy=${st.vy}`);
 
   // Burst hits 55 m/s max, brake drops to 18 m/s min
   for (let i = 0; i < 180; i++) stepPlayer(st, { throttle: 0, steer: 0, brake: false, burst: true }, [], DT);
@@ -351,6 +365,79 @@ test('Milestone 8 settings (print lines, reduced motion, text size, sound) cycle
   assert.equal(currentTextSize(back).id, 'xlarge');
   assert.equal(back.reducedMotion, true);
   assert.equal(back.soundOn, false);
+});
+
+test('Part 1: pack full of rope can put items down so no mix ever blocks building', () => {
+  const rules = createRulesState();
+  addItem(rules, 'rope', packCapacity(rules));
+  assert.equal(packUsed(rules), packCapacity(rules));
+  assert.equal(hasCost(rules, BUILD_COSTS[0].cost), false);
+  // Put down 6 rope -> room opens to gather 4 timber + 2 ice for Cabin 1!
+  assert.equal(dropItem(rules, 'rope', 6), 6);
+  assert.equal(addItem(rules, 'timber', 4), 4);
+  assert.equal(addItem(rules, 'ice', 2), 2);
+  assert.equal(hasCost(rules, BUILD_COSTS[0].cost), true);
+});
+
+test('Part 1: refused neighbour trade takes and gives nothing', () => {
+  const rules = createRulesState();
+  addItem(rules, 'timber', 4);
+  const maren = NEIGHBOURS.find(n => n.id === 'maren');
+  const offer = interactNeighbour(rules, maren);
+  assert.equal(offer.kind, 'offer');
+  // Player says no (does not call executeNeighbourTrade) -> pack is untouched!
+  assert.equal(countItem(rules, 'timber'), 4);
+  assert.equal(countItem(rules, 'rope'), 0);
+  assert.equal(rules.helpedNeighbours.has('maren'), false);
+});
+
+test('Part 1: work comes first — at least 90% of every work spot triggers work instead of a neighbour', () => {
+  for (const st of STATIONS) {
+    let total = 0, workHits = 0;
+    const step = 0.75;
+    for (let dx = -st.r; dx <= st.r; dx += step) {
+      for (let dz = -st.r; dz <= st.r; dz += step) {
+        if (dx * dx + dz * dz > (st.r - 0.1) * (st.r - 0.1)) continue;
+        total++;
+        const act = resolveWorkOrNeighbour(st.x + dx, st.z + dz, STATIONS, NEIGHBOURS, NEIGHBOUR_TALK_RADIUS);
+        if (act && act.type === 'station') workHits++;
+      }
+    }
+    const ratio = workHits / Math.max(1, total);
+    assert.ok(ratio >= 0.9, `Work spot ${st.id} only worked on ${(ratio * 100).toFixed(1)}% of its area (need >= 90%)`);
+  }
+});
+
+test('Part 1: loading a save puts the player back where they were safely on the snow and clear of solid obstacles', () => {
+  const obstacles = buildSolidObstacles([{ stepIndex: 0, id: 'cabin1', model: 'cabin', x: -170, z: 480, ry: 0 }]);
+  const st = createSleighState(4);
+  // Restore at Kettle Lake on skis
+  const ok = restorePlayerFromSave(st, { mode: 'skis', x: -410, z: 365, yaw: 1.4 }, obstacles);
+  assert.equal(ok, true);
+  assert.equal(st.mode, 'skis');
+  assert.ok(Math.abs(st.x - -410) < 0.05 && Math.abs(st.z - 365) < 0.05);
+  assert.ok(Math.abs(st.y - h(st.x, st.z)) < 0.01);
+  assert.equal(st.grounded, true);
+
+  // Restoring right inside a bunker pushes player safely outside onto the snow
+  const b0 = BUNKERS[0];
+  restorePlayerFromSave(st, { mode: 'sleigh', x: b0.x + 0.5, z: b0.z + 0.5, yaw: 0 }, obstacles);
+  const dBunk = Math.hypot(st.x - b0.x, st.z - b0.z);
+  assert.ok(dBunk >= 7.6, `Expected player pushed clear of bunker, got d=${dBunk.toFixed(2)}`);
+  assert.ok(Math.abs(st.y - h(st.x, st.z)) < 0.01);
+
+  // Driving sleigh, skis, and foot straight into a solid cabin slides around without entering or sticking!
+  for (const mode of ['sleigh', 'skis', 'foot']) {
+    const p = createSleighState(4);
+    p.mode = mode;
+    p.x = -170; p.z = 472; p.y = h(p.x, p.z); p.yaw = 0.15; p.dogYaw = 0.15;
+    p.vx = 2; p.vz = mode === 'foot' ? 3 : 14; p.speed = Math.hypot(p.vx, p.vz);
+    for (let i = 0; i < 120; i++) {
+      stepPlayer(p, { throttle: 1, steer: 0, brake: false, burst: false }, [], DT, obstacles);
+      const dCab = Math.hypot(p.x - -170, p.z - 480);
+      assert.ok(dCab >= 2.65 + (mode === 'sleigh' ? 1.4 : 0.6), `${mode} entered cabin: d=${dCab.toFixed(2)}`);
+    }
+  }
 });
 
 

@@ -59,7 +59,7 @@ function tokensOf(str) {
 function collectAllSpeech() {
   const lines = [];
   for (const n of NEIGHBOURS) {
-    for (const k of ['greet', 'thanks', 'after', 'noticingLine']) {
+    for (const k of ['greet', 'tradeOffer', 'thanks', 'after', 'noticingLine']) {
       if (n[k]) lines.push({ src: `neighbour:${n.id}.${k}`, text: n[k] });
     }
   }

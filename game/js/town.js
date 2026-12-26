@@ -41,9 +41,13 @@ const MODEL_RADIUS = {
 };
 
 export function canPlaceBuilding(x, z, model, existing = []) {
-  const dFire = Math.hypot(x - TOWN_CENTER.x, z - TOWN_CENTER.z);
+  const dx = x - TOWN_CENTER.x;
+  const dz = z - TOWN_CENTER.z;
+  const dFire = Math.hypot(dx, dz);
   const myR = MODEL_RADIUS[model] || 3.0;
   if (dFire < myR + 3.2 || dFire > TOWN_RADIUS) return false;
+  // Part 1: Keep a clear east-southeast road corridor out of the settlement toward the Long Run!
+  if (dx > 1.5 && Math.abs(dz + dx * 0.33) < 4.2 + myR * 0.75) return false;
   for (const b of existing) {
     const otherR = MODEL_RADIUS[b.model] || 3.0;
     if (Math.hypot(x - b.x, z - b.z) < myR + otherR - 0.3) return false;

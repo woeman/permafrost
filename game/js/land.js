@@ -451,3 +451,42 @@ export function buildCampSheds() {
   }
   return sheds;
 }
+
+// Solid circle colliders for all bunkers, camp sheds, and placed settlement buildings (Part 1).
+// Smooth circles/capsules let sleigh, skis, and walking players slide round cleanly without ever sticking.
+export const BUILDING_COLLIDER_RADIUS = {
+  cabin: 2.65,
+  kennel: 1.65,
+  workshop: 3.05,
+  glasshouse: 2.55,
+  hall: 4.15,
+  belfry: 1.95,
+  tree: 1.95,
+  lampPost: 0.45,
+};
+
+export function buildSolidObstacles(settlementBuildings = []) {
+  const list = [];
+  // 1) All five Bunker Row hills/mounds (entry stays reachable at d < 13.5 m)
+  for (const b of BUNKERS) {
+    list.push({ kind: 'bunker', id: b.id, x: b.x, z: b.z, r: 6.2 });
+  }
+  // 2) All 15 Camp sheds (9 m x 3 m arched barrels modelled as 3 overlapping circles along shed axis)
+  for (const sh of buildCampSheds()) {
+    const ux = Math.cos(sh.ry), uz = -Math.sin(sh.ry);
+    for (const off of [-2.85, 0, 2.85]) {
+      list.push({ kind: 'shed', id: sh.id, x: sh.x + ux * off, z: sh.z + uz * off, r: 1.95 });
+    }
+  }
+  // 3) All placed settlement buildings
+  for (const b of settlementBuildings || []) {
+    const r = BUILDING_COLLIDER_RADIUS[b.model] || 2.4;
+    if (b.model === 'lampPost') {
+      // Thin path lamps — small post collider at center so players weave freely
+      list.push({ kind: 'building', id: b.id, x: b.x, z: b.z, r });
+    } else {
+      list.push({ kind: 'building', id: b.id, x: b.x, z: b.z, r });
+    }
+  }
+  return list;
+}

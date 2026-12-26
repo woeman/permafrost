@@ -135,11 +135,26 @@ function ensureAmbient() {
   choirGain.connect(master);
   machOsc.start();
 
+  // 4) Part 7 Wind River rising musical note (one pure sustained singing tone rising with river speed!)
+  const riverOsc = c.createOscillator();
+  riverOsc.type = 'sine';
+  riverOsc.frequency.value = 293.66; // D4 rising cleanly toward A4/D5 in a Wind River!
+  const riverGain = c.createGain();
+  riverGain.gain.value = 0.0001;
+  riverOsc.connect(riverGain);
+  riverGain.connect(master);
+  riverOsc.start();
+
   ambient = {
     runFilter, runGain,
     windFilter, windGain,
     choirGain, choirFormant, choirOscs, machGain, machFilter, pistonDepth,
+    riverOsc, riverGain,
     pantTick: 0,
+    breathTick: 0,
+    skyBellTick: 0,
+    // Six individual dogs' harness bell phases that start staggered and lock into unified rhythmic step during launch!
+    dogBellPhases: [0.0, 0.19, 0.37, 0.53, 0.71, 0.86],
   };
   return ambient;
 }
@@ -172,6 +187,8 @@ export function updateSoundscape({
   nearCamp = 0,       // 0..1 proximity to the camp chimneys
   nearSkyCity = 0,    // 0..1 proximity to Sky City / Santa's Hall
   machineryReveal = 0,// 0..1 reveal factor (camp, back of statue, past closed hall door)
+  launch = null,      // Part 5 & 8: Hold-F launch build-up state machine
+  inRiver = 0,        // Part 7: 0..1 Wind River intensity -> one rising musical note!
   dt = 1 / 60,
 }) {
   if (muted || !ctx || ctx.state !== 'running') return;
@@ -179,41 +196,175 @@ export function updateSoundscape({
   if (!amb) return;
   const now = ctx.currentTime;
 
-  // 1) Runners / skis on snow
+  const launchActive = !!(launch && (launch.phase === 'charging' || launch.phase === 'committed'));
+  const tEff = launchActive ? (launch.tEff || 0) : 0;
+  const silenceCut = launchActive && tEff >= 3.58 && tEff < 4.00;
+  if (silenceCut) {
+    // Beat 4 (3.6..4.0 s): TRUE SILENCE — every continuous layer cuts dead!
+    amb.runGain.gain.setTargetAtTime(0.0001, now, 0.018);
+    amb.windGain.gain.setTargetAtTime(0.0001, now, 0.018);
+    amb.choirGain.gain.setTargetAtTime(0.0001, now, 0.018);
+    amb.machGain.gain.setTargetAtTime(0.0001, now, 0.018);
+    amb.riverGain.gain.setTargetAtTime(0.0001, now, 0.018);
+    return;
+  }
+
+  // 1) Runners / skis on snow (present in Beat 1 Gathering alongside breath, rising through Wind/Frost)
   const onSnow = !inside && grounded && (mode === 'sleigh' || mode === 'skis') && speed > 1.2;
   const slideAmt = onSnow ? clamp(speed / 30, 0, 1) : 0;
   const driftAmt = onSnow ? clamp(Math.abs(lateralSpeed) / 7, 0, 1) : 0;
-  const runVol = onSnow ? (0.015 + slideAmt * 0.085 + driftAmt * 0.075) * (mode === 'skis' ? 0.65 : 1.0) : 0.0001;
-  amb.runGain.gain.setTargetAtTime(runVol, now, 0.08);
-  amb.runFilter.frequency.setTargetAtTime(750 + slideAmt * 1150 + driftAmt * 650, now, 0.08);
+  const gatherScale = launchActive ? mix(1.0, 0.72, launch.gatherAmt) : 1.0;
+  const runVol = onSnow ? (0.018 + slideAmt * 0.085 + driftAmt * 0.075) * (mode === 'skis' ? 0.65 : 1.0) * gatherScale : 0.0001;
+  amb.runGain.gain.setTargetAtTime(runVol, now, 0.07);
+  amb.runFilter.frequency.setTargetAtTime(750 + slideAmt * 1150 + driftAmt * 650, now, 0.07);
 
-  // 2) Wind: rushes with speed & howls in Storm, drops to total silence above the clouds or indoors!
+  // 2) Wind: drains to hush during Beat 1 Gathering, swells powerfully 1.2..3.6 s,
+  //    whisper-soft high air above the clouds (almost nothing but wind & small bells)!
   const stormAmt = (!inside && !aboveClouds && mood === 'storm') ? 1.0 : 0.0;
   const windSpd = (!inside && !aboveClouds) ? clamp((speed - 4) / 34, 0, 1) : 0;
-  const windVol = (inside || aboveClouds) ? 0.0001 : Math.max(0.004, windSpd * 0.07 + stormAmt * 0.14);
-  amb.windGain.gain.setTargetAtTime(windVol, now, 0.16);
-  amb.windFilter.frequency.setTargetAtTime(210 + windSpd * 340 + stormAmt * 260, now, 0.18);
+  let windVol = inside
+    ? 0.0001
+    : aboveClouds
+      ? (0.010 + clamp((speed - 24) / 50, 0, 1) * 0.018)
+      : Math.max(0.004, windSpd * 0.07 + stormAmt * 0.14);
+  if (launchActive) {
+    const drain = 1 - launch.gatherAmt * (1 - launch.windAmt);
+    windVol = Math.max(0.0003, windVol * drain + launch.windAmt * 0.145);
+  }
+  amb.windGain.gain.setTargetAtTime(windVol, now, 0.10);
+  amb.windFilter.frequency.setTargetAtTime(
+    aboveClouds ? (340 + clamp(speed / 75, 0, 1) * 260) : (210 + windSpd * 340 + stormAmt * 260 + (launchActive ? launch.windAmt * 420 : 0)),
+    now, 0.14,
+  );
 
-  // 3) Low choir that turns out to be the machinery:
-  // Audible softly around the Sky City, Santa's Hall, or near the Camp ridge;
-  // when machineryReveal rises (near camp chimneys, behind Colossus, past closed hall door),
-  // the warm cathedral chord pulses mechanically and brings up the 55 Hz steam-piston undertone!
-  const dronePresence = clamp(Math.max(nearSkyCity * 0.75, inSantaHall ? 0.62 : 0, nearCamp * 0.9), 0, 1);
+  // 3) Low choir that is literally the SAME harmonic sound as the far-off camp machinery (nobody says so):
+  //    Rises smoothly across Launch 2.0..3.6 s (and returns softly during Change 4.0..4.6 s),
+  //    quietly absent in the open sky far from Sky City!
+  const launchChoir = launchActive ? clamp((tEff - 2.0) / 1.5, 0, 1) * (tEff < 4.7 ? 1 : 0) : 0;
+  const dronePresence = clamp(Math.max(nearSkyCity * 0.65, inSantaHall ? 0.62 : 0, nearCamp * 0.9, launchChoir * 0.85), 0, 1);
   const rev = clamp(machineryReveal, 0, 1);
-  amb.choirGain.gain.setTargetAtTime(dronePresence > 0.02 ? 0.055 * dronePresence : 0.0001, now, 0.35);
+  amb.choirGain.gain.setTargetAtTime(dronePresence > 0.02 ? 0.062 * dronePresence : 0.0001, now, 0.22);
   amb.choirFormant.frequency.setTargetAtTime(mix(440, 290, rev), now, 0.35);
   amb.machGain.gain.setTargetAtTime(dronePresence * rev * 0.16, now, 0.3);
   amb.machFilter.frequency.setTargetAtTime(mix(140, 380, rev), now, 0.3);
   amb.pistonDepth.gain.setTargetAtTime(rev * 0.42, now, 0.3);
 
-  // 4) Subtle husky panting rhythm while pulling the sleigh at speed
-  if (!inside && mode === 'sleigh' && speed > 8 && grounded) {
+  // 4) Part 7 Wind River: one clean rising musical note while riding a river (up to 75 m/s)
+  const rAmt = (!inside && mode === 'flying') ? clamp(inRiver, 0, 1) : 0;
+  const riverSpdFrac = clamp((speed - 35) / 40, 0, 1);
+  amb.riverGain.gain.setTargetAtTime(rAmt > 0.02 ? 0.065 * rAmt : 0.0001, now, 0.18);
+  amb.riverOsc.frequency.setTargetAtTime(mix(293.66, 440.0, riverSpdFrac), now, 0.22);
+
+  // 5) Launch Layer 1 (Breath during Gathering 0.25..1.5 s) + Layer 3 (6 dogs' harness bells falling into step 1.2..3.58 s)!
+  if (launchActive && tEff >= 0.25 && tEff < 1.5) {
+    amb.breathTick += dt * 1.45;
+    if (amb.breathTick >= 1.0) {
+      amb.breathTick -= 1.0;
+      playHeldBreath();
+    }
+  }
+  if (launchActive && tEff >= 1.20 && tEff < 3.58) {
+    const lockAmt = clamp((tEff - 1.35) / 1.95, 0, 1); // 0 = staggered 6 dogs, 1 = all 6 locked in step!
+    const bellRate = mix(2.2, 4.4, lockAmt);
+    const leadPhase = (amb.dogBellPhases[0] + dt * bellRate) % 1;
+    for (let d = 0; d < 6; d++) {
+      const prev = amb.dogBellPhases[d];
+      let next = prev + dt * bellRate;
+      if (d > 0 && lockAmt > 0.02) {
+        // Gently pull each dog's bell phase into rhythmic lockstep with the lead dog!
+        let diff = leadPhase - (next % 1);
+        if (diff > 0.5) diff -= 1;
+        if (diff < -0.5) diff += 1;
+        next += diff * Math.min(1, lockAmt * 5.2 * dt);
+      }
+      if (Math.floor(next) > Math.floor(prev)) {
+        playHarnessBell(d, mix(0.35, 0.92, lockAmt));
+      }
+      amb.dogBellPhases[d] = ((next % 1) + 1) % 1;
+    }
+  }
+
+  // 6) Above the clouds: delicate small reindeer harness bells in the quiet sky!
+  if (!inside && aboveClouds && mode === 'flying') {
+    amb.skyBellTick += dt * mix(1.0, 2.2, clamp((speed - 18) / 55, 0, 1));
+    if (amb.skyBellTick >= 1.0) {
+      amb.skyBellTick -= 1.0;
+      playHarnessBell(Math.floor(now * 3) % 6, 0.34);
+    }
+  }
+
+  // 7) Subtle husky panting rhythm while pulling the sleigh at speed (quiet during launch!)
+  if (!inside && !launchActive && mode === 'sleigh' && speed > 8 && grounded) {
     amb.pantTick += dt * (1.8 + speed * 0.06);
     if (amb.pantTick >= 1.0) {
       amb.pantTick -= 1.0;
       playPant();
     }
   }
+}
+
+function playHeldBreath() {
+  if (muted || !ctx || ctx.state !== 'running' || !master) return;
+  const now = ctx.currentTime;
+  const osc = ctx.createOscillator();
+  const filt = ctx.createBiquadFilter();
+  const g = ctx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(115, now);
+  osc.frequency.exponentialRampToValueAtTime(86, now + 0.36);
+  filt.type = 'lowpass';
+  filt.frequency.value = 340;
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.exponentialRampToValueAtTime(0.038, now + 0.12);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+  osc.connect(filt);
+  filt.connect(g);
+  g.connect(master);
+  osc.start(now);
+  osc.stop(now + 0.45);
+}
+
+// Crisp small metallic harness bell for one of the 6 dogs (or small sky reindeer bells above the clouds)
+function playHarnessBell(dogIndex = 0, volScale = 0.6) {
+  if (muted || !ctx || ctx.state !== 'running' || !master) return;
+  const now = ctx.currentTime;
+  const pitches = [1318.5, 1480.0, 1568.0, 1760.0, 1975.5, 2093.0]; // bright hexatonic sleigh-bell cluster
+  const base = pitches[dogIndex % pitches.length];
+  for (let h = 0; h < 2; h++) {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(h === 0 ? base : base * 2.02, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime((h === 0 ? 0.028 : 0.011) * volScale, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (h === 0 ? 0.14 : 0.08));
+    osc.connect(g);
+    g.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+}
+
+// Huge deep low bronze bell for THE BREAK (4.7 s) — one resonant strike shattering the silence!
+export function playBreakBell() {
+  const c = ensureAudio();
+  if (!c || !master) return;
+  const now = c.currentTime;
+  const freqs = [98.0, 196.2, 294.6, 392.8, 588.0];
+  const gains = [0.28, 0.14, 0.075, 0.04, 0.02];
+  freqs.forEach((f, i) => {
+    const osc = c.createOscillator();
+    const g = c.createGain();
+    osc.type = i === 0 ? 'sine' : 'triangle';
+    osc.frequency.setValueAtTime(f, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(gains[i], now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (i === 0 ? 4.8 : 2.6 - i * 0.3));
+    osc.connect(g);
+    g.connect(master);
+    osc.start(now);
+    osc.stop(now + 4.9);
+  });
 }
 
 function playPant() {
@@ -339,4 +490,22 @@ export function playStrike(clean = true) {
   g.connect(master);
   osc.start(now);
   osc.stop(now + 0.12);
+}
+
+// Crisp snow landing crunch + taut rope snap when touching down from a jump (Part 2).
+export function playLandingThud(clean = false) {
+  const c = ensureAudio();
+  if (!c || !master) return;
+  const now = c.currentTime;
+  const osc = c.createOscillator();
+  const g = c.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(clean ? 135 : 105, now);
+  osc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+  g.gain.setValueAtTime(0.14, now);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+  osc.connect(g);
+  g.connect(master);
+  osc.start(now);
+  osc.stop(now + 0.17);
 }

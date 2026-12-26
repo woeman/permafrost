@@ -1,5 +1,7 @@
 // Start, fixed-step main loop, keyboard/touch input, adaptive sharpness, and window.pf diagnostics.
 
+import '../watch/guard.js'; // first: with ?watch=1 it keeps the player's save and keys out of reach
+import { createWatch } from '../watch/watch.js';
 import { THREE, clamp } from '../../art-direction/js/kit.js';
 import { Painter, setup } from '../../art-direction/js/styles.js';
 import { PLACES, h, runX, VALLEY, CLOUD_DECK, buildSolidObstacles } from './land.js';
@@ -717,6 +719,16 @@ let lastLandingBurst = 0;
 let timeScale = 1;
 let launchFreeze = false;
 
+// ?watch=1: the game plays itself, pushing the same keys and stick as a player (game/watch/). null in normal play.
+const watch = createWatch({
+  player, camState, rules, world, strips, launch, auto, held, touch,
+  switchMood, startFlying, resetLaunch, callDogs, CLOUD_DECK,
+  act: handleActionKey, build: toggleBuildMode,
+  hush: () => { rules.soundOn = false; setMuted(true); },
+  setZone: y => { lastFlightZone = y >= CLOUD_DECK.topY ? 'clouds' : (y >= CLOUD_DECK.bottomY ? 'storm' : 'ground'); },
+  rebuilt: () => { world.town.syncFromRules(rules); worldObstacles = buildSolidObstacles(rules.settlement.buildings); },
+});
+
 function readPlayerInput() {
   const throttle = (held.has('w') || held.has('arrowup') ? 1 : 0)
                  - (held.has('s') || held.has('arrowdown') ? 1 : 0)
@@ -764,11 +776,11 @@ function stepAutoGather(dt) {
 }
 
 function tick(now) {
-  world.precompile(renderer);
-requestAnimationFrame(tick);
+  if (!watch) world.precompile(renderer);
+  requestAnimationFrame(tick);
   const gap = now - lastNow;
   lastNow = now;
-  if (document.hidden) return;
+  if (document.hidden || watch?.paused) return;
   if (frameCount > 12 && gap < 500 && gap > maxPauseMs) maxPauseMs = gap;
 
   const dt = Math.min(0.05, gap / 1000);
@@ -778,6 +790,7 @@ requestAnimationFrame(tick);
   if (!paused) {
     acc += simDt;
     while (acc >= DT) {
+      watch?.step(DT);
       const prevDist = player.distance;
       const prevJumps = player.jumpsCleared;
       const prevDrift = player.driftBoost;
@@ -940,6 +953,8 @@ requestAnimationFrame(tick);
     }
   }
 
+  if (paused) watch?.step(dt); // the map and the pack stop the valley, not the hands
+
   // Subtle workshop hammering in settlement & shift-change city bell above the clouds
   if (!paused && (player.mode === 'terrace' || (player.mode === 'flying' && player.y >= CLOUD_DECK.topY))) {
     shiftBellTick += dt;
@@ -1002,6 +1017,7 @@ requestAnimationFrame(tick);
     trees: world.trees,
     launchCam: computeLaunchCamera(launch, rules.reducedMotion),
   });
+  watch?.shoot(world.camera);
   world.sync(player, player.t, rules.reducedMotion, rules, dt, launch);
   strips.update(player, auto, rules, dt, {
     printModeLabel: currentPrintMode(rules).label,

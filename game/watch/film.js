@@ -433,6 +433,9 @@ function* climb(g) {
     if (!out && player.y > CLOUD_DECK.topY) { out = true; lens.turn({ yaw: -0.2, pitch: -0.12, zoom: 1.6, slow: 2.2 }); }
     return false;
   }, cues: [[150, () => lens.beside({ yaw: 0.6, dist: 17, up: -2, fov: 52, max: 6, swing: 0.7 })]] });
+  for (let t = 0; t < 12 && player.y < 304; t += 1 / 60) { hands.stick(0, 1); yield; } // never stop short of the light
+  hands.stick(0, 0);
+  yield* g.wait(2);
 }
 
 // Find a river, get into it, and let it have the reindeer.

@@ -170,7 +170,7 @@ export function createWatch(host) {
       try { reel.next(); } catch (err) { console.error(err); fail(err.message); hands.drop(); return; }
       hands.step(dt);
       lens.step(dt);
-      if (captionLeft > 0 && (captionLeft -= dt) <= 0) label.classList.remove('on');
+      if (captionLeft > 0 && ((captionLeft -= dt) <= 0 || strips.isSpeechOpen())) label.classList.remove('on');
     },
     shoot(camera) {
       lens.shoot(camera);

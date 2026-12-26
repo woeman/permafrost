@@ -10,12 +10,15 @@ const run = line(ROUTES.longRun), west = line(ROUTES.westLoop);
 const onRun = z => run.near(runX(z), z, 0, run.length);
 const piece = (road, a, b) => { const pts = []; for (let d = a; d < b; d += 9) { const p = road.at(d); pts.push([p.x, p.z]); } const e = road.at(b); pts.push([e.x, e.z]); return line(pts); };
 
+const snow = (x, up, z) => [x, h(x, z) + up, z];
+const FAR = { x: -160, z: 466, yaw: 1.3 }; // the dogs wait by the fire
+
 export function quiet({ climb, ride }) {
   return {
     // ---------------------------------------------------------------- on skis and on foot
     slopes: {
       title: 'First Tracks', secs: 60,
-      set(g) { g.place({ x: -600, z: -120, yaw: 0.9, mode: 'skis', weather: 'day' }); g.lens.snap({ yaw: -0.6, pitch: -0.02, zoom: 1.9 }); },
+      set(g) { g.place({ x: -600, z: -120, yaw: 0.9, mode: 'skis', weather: 'day', sled: FAR }); g.lens.snap({ yaw: -0.6, pitch: -0.02, zoom: 1.9 }); },
       *play(g) {
         const { hands, lens } = g;
         g.lens.turn({ yaw: 0.25, pitch: 0, zoom: 1.5, slow: 3.6 });
@@ -37,23 +40,27 @@ export function quiet({ climb, ride }) {
 
     finds: {
       title: 'Small Things', secs: 75,
-      set(g) { const z = 548; g.place({ x: runX(z) + 34, z, yaw: -0.4, mode: 'skis', weather: 'day' }); g.lens.snap({ yaw: 0.5, zoom: 1.4 }); },
+      set(g) { const z = 548; g.place({ x: runX(z) + 34, z, yaw: -0.4, mode: 'skis', weather: 'day', sled: FAR }); g.lens.snap({ yaw: 0.5, zoom: 1.4 }); },
       *play(g) {
         const { hands, lens, player } = g;
         function* look(x, z, from, view, secs = 5) {
           yield* hands.follow(curve([[player.x, player.z], ...from], 4), { pace: 9, stop: true, weave: 0.01 });
           yield* g.wait(0.5);
+          for (let i = 1; i < 8 && !lens.clear(x + view.dx, h(x + view.dx, z + view.dz) + view.up, z + view.dz, x, h(x, z) + 1, z); i++) { // a pine in the way: step round it
+            const a = Math.atan2(view.dx, view.dz) + 0.42, r = Math.hypot(view.dx, view.dz);
+            view.dx = Math.sin(a) * r; view.dz = Math.cos(a) * r;
+          }
           lens.paint({ secs: secs + 1.5, fov: view.fov ?? 34, eye: t => { const ex = x + view.dx + (view.sx || 0) * t, ez = z + view.dz + (view.sz || 0) * t; return [ex, h(ex, ez) + view.up, ez]; }, look: () => [x + (view.lx || 0), h(x, z) + (view.ly ?? 1), z + (view.lz || 0)] });
           yield* g.wait(1.2);
           yield* g.use(secs); g.strips.hideSpeech();
         }
         const S = [runX(578) + 12.2, 578];
         yield* look(...S, [[S[0] + 12, S[1] - 20], [S[0] + 3.4, S[1] - 6]], { dx: 4.5, dz: -11, up: 1.0, sx: -0.35, ly: 2.6 });   // it faces the wall
-        yield* g.cut(() => { g.place({ x: -300, z: 520, yaw: 0, mode: 'skis', weather: 'night' }); lens.snap({ yaw: -0.4, zoom: 1.4 }); });
-        yield* look(-310, 515, [[-303, 528], [-311, 523]], { dx: -7, dz: -9, up: 1.2, sx: 0.3, lx: 3, lz: 6, fov: 40 });          // lanterns, pointing at the hill
-        yield* g.cut(() => { g.place({ x: -86, z: 625, yaw: 0.5, mode: 'skis', weather: 'storm' }); lens.snap({ yaw: 0.4, zoom: 1.3 }); });
+        yield* g.cut(() => { g.place({ x: -300, z: 520, yaw: 0, mode: 'skis', weather: 'night', sled: FAR }); lens.snap({ yaw: -0.4, zoom: 1.4 }); });
+        yield* look(-310, 515, [[-303, 527], [-310, 519.5]], { dx: -7, dz: -9, up: 1.2, sx: 0.3, lx: 3, lz: 6, fov: 40 });          // lanterns, pointing at the hill
+        yield* g.cut(() => { g.place({ x: -86, z: 625, yaw: 0.5, mode: 'skis', weather: 'storm', sled: FAR }); lens.snap({ yaw: 0.4, zoom: 1.3 }); });
         yield* look(-65, 650, [[-75, 640], [-68.5, 644]], { dx: -3.5, dz: -9.5, up: 1.1, sx: 0.3, ly: 1.7, fov: 38 });              // both arms point north
-        yield* g.cut(() => { g.place({ x: runX(270) - 18, z: 276, yaw: -0.2, mode: 'skis', weather: 'day' }); lens.snap({ yaw: 0.4, zoom: 1.3 }); });
+        yield* g.cut(() => { g.place({ x: runX(270) - 18, z: 276, yaw: -0.2, mode: 'skis', weather: 'day', sled: FAR }); lens.snap({ yaw: 0.4, zoom: 1.3 }); });
         const M = [runX(308) - 11.5, 308];
         yield* look(...M, [[M[0] - 6, M[1] - 14], [M[0] - 3, M[1] - 5]], { dx: 6, dz: -8, up: 0.9, sx: -0.3, ly: 1.2 });            // the flag is up
       },
@@ -72,7 +79,9 @@ export function quiet({ climb, ride }) {
         lens.paint({ secs: 9, fov: 34, eye: t => { const x = -268 + t * 0.5, z = 541 + t * 0.2; return [x, h(x, z) + 1.5, z]; }, look: () => [-214, 42.5, 590] });
         yield* g.wait(6.5);
         yield* hands.follow(curve([[player.x, player.z], [-240, 549], [W.x - 5, W.z - 3.5]], 4), { pace: 7, stop: true, weave: 0.01 });
-        yield* g.use(6.2); g.strips.hideSpeech();
+        g.act();
+        lens.paint({ secs: 6.4, fov: 36, eye: t => snow(W.x + 1.9 + t * 0.05, 1.5, W.z - 3.1), look: () => snow(W.x, 1.45, W.z) });
+        yield* g.wait(6.2); g.strips.hideSpeech();
         lens.turn({ yaw: 0.2, pitch: 0.06, zoom: 1.3, slow: 2 });
         // Down to the one fire in the valley
         yield* hands.follow(curve([[player.x, player.z], [-206, 546], [-196, 530], [-184, 518], [-176, 503], [-172, 494]], 5), { pace: 17, stop: true, weave: 0.015, cues: [
@@ -86,7 +95,7 @@ export function quiet({ climb, ride }) {
     // ---------------------------------------------------------------- fast
     dash: {
       title: 'Flat Out', secs: 45,
-      set(g) { g.place({ x: runX(20), z: 20, yaw: Math.atan2(runX(30) - runX(20), 10), speed: 26, weather: 'day' }); g.lens.snap({ yaw: 0.3, zoom: 0.62, pitch: -0.04 }); },
+      set(g) { g.place({ x: runX(20), z: 20, yaw: Math.atan2(runX(30) - runX(20), 10), speed: 26, weather: 'day' }); g.lens.snap({ yaw: 0.3, zoom: 0.85, pitch: 0.02 }); },
       *play(g) {
         const { hands, lens } = g, at = onRun, leap = () => hands.leap();
         yield* hands.follow(piece(run, 10, at(878)), { pace: 38, burst: true, weave: 0.02, cues: [
@@ -94,13 +103,13 @@ export function quiet({ climb, ride }) {
           [at(150), () => lens.pass({ side: -1, ahead: 52, off: 4, up: 0.5, fov: 54 })],
           [at(202), leap],
           [at(262), () => lens.beside({ yaw: -0.35, dist: 8.5, up: 0.5, fov: 56, max: 4, swing: 0.7, lead: 4 })],
-          [at(350), () => lens.turn({ yaw: -0.45, pitch: -0.05, zoom: 0.6, slow: 0.9 })],
+          [at(350), () => lens.turn({ yaw: -0.5, pitch: 0.04, zoom: 0.9, slow: 0.9 })],
           [at(420), () => lens.pass({ side: 1, ahead: 74, off: 4.5, up: 0.6, fov: 48 })],
           [at(520), () => lens.beside({ yaw: 1.57, dist: 6.5, up: 0.5, fov: 58, max: 4.5, swing: 0.25 })],
           [at(640), () => lens.pass({ side: -1, ahead: 44, off: 3.4, up: 0.45, fov: 58 })],
           [at(706), leap],
           [at(712), () => lens.beside({ yaw: 2.2, dist: 8, up: 0.2, fov: 54, max: 3.2, swing: 0.5 })],
-          [at(790), () => lens.turn({ yaw: 0.6, pitch: -0.16, zoom: 0.9, slow: 1.2 })],
+          [at(790), () => lens.turn({ yaw: 0.35, pitch: -0.14, zoom: 1.25, slow: 1.2 })],
         ], stop: true });
         yield* g.wait(1);
       },
@@ -157,7 +166,6 @@ export function quiet({ climb, ride }) {
 
 // ---------------------------------------------------------------- the picture book
 // Each picture: where the player starts, how the view is composed, what crosses it, and for how long.
-const snow = (x, up, z) => [x, h(x, z) + up, z];
 export const PRINTS = [
   { id: 'print-dogs', title: 'Six Dogs', secs: 11, *play(g) {
     yield* g.wait(6.4);
@@ -168,7 +176,7 @@ export const PRINTS = [
   { id: 'print-sun', title: 'Into the Sun', secs: 12, *play(g) {
     yield* g.hands.follow(piece(run, onRun(300), onRun(640)), { pace: 21, until: s => s > 235 });
   }, set(g) { const z = 306; g.place({ x: runX(z), z, yaw: Math.atan2(runX(z + 10) - runX(z), 10), speed: 18, weather: 'day' });
-    g.lens.paint({ secs: 15, fov: 30, k: 3, eye: () => snow(runX(420) + 27, 0.8, 424), look: () => [g.player.x, g.player.y + 5.2, g.player.z + 1] }); } },
+    g.lens.paint({ secs: 15, fov: 34, k: 3, eye: t => snow(runX(424) + 40 - t * 0.3, 0.9, 424), look: () => [runX(424), h(runX(424), 424) + 5.4, 424 + (g.player.z + 6 - 424) * 0.42] }); } },
   { id: 'print-pines', title: 'Between the Pines', secs: 12, *play(g) {
     yield* g.hands.follow(curve([[395, 250], [378, 282], [352, 300], [338, 326], [312, 338], [282, 336], [240, 326]], 7), { pace: 15, weave: 0.02 });
   }, set(g) { g.place({ x: 395, z: 250, yaw: -0.5, mode: 'skis', speed: 9, weather: 'day' });

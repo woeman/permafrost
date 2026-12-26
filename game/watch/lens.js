@@ -36,6 +36,7 @@ export function createLens(host, hands) {
   }
 
   const lens = {
+    clear,
     get free() { return !!shot; },
     // The player's own camera: yaw + looks left, pitch + looks down, zoom above 1 stands back.
     turn({ yaw = aim.yaw, pitch = aim.pitch, zoom = aim.zoom, slow = 1.1 } = {}) { Object.assign(aim, { yaw, pitch, zoom, slow }); },

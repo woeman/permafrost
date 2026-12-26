@@ -85,3 +85,4 @@ try {
   say('DONE. errors:', errs.length, 'game errors:', pf.errors, pf.errorList.join('; '), 'longest pause', pf.maxPauseMs, 'ms');
   window.__skip = false; const m = w.__n; await until('a picture', () => w.__n > m + 2, 60); say('drawn');
 } catch (e) { say('TEST BROKE', e.message, e.stack?.split('\n')[1]); }
+

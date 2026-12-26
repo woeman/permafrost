@@ -54,7 +54,7 @@ function* step(g, secs, turn) { if (turn) g.lens.turn(turn); yield* g.wait(secs)
 export const CHAPTERS = {
   // ---------------------------------------------------------------- the valley, by day
   pass: {
-    title: 'The Low Pass', secs: 80,
+    title: 'The Low Pass', secs: 64,
     set(g) { g.place({ ...start(run, 3), weather: 'day', timed: true }); g.lens.still({ from: [runX(16) + 3.4, 0.8, 17], to: [runX(16) + 1.2, 1.5, 18.5], secs: 6.5, fov: 34 }); },
     *play(g) {
       const { hands, lens } = g;
@@ -89,7 +89,7 @@ export const CHAPTERS = {
   },
 
   woods: {
-    title: 'Tally Woods', secs: 120,
+    title: 'Tally Woods', secs: 64,
     set(g) { g.place({ ...start(west, 70), speed: 15, weather: 'day' }); },
     *play(g) {
       const { hands, lens, player } = g, W = PLACES.tallyWoods, stop = along(west, W.x, W.z);
@@ -125,7 +125,7 @@ export const CHAPTERS = {
   },
 
   row: {
-    title: 'Bunker Row', secs: 80,
+    title: 'Bunker Row', secs: 48,
     set(g) { g.rules.weatherOverride = null; g.rules.worldTime = 572; g.rules.currentMood = 'day'; g.host.switchMood('day', true); g.place({ ...start(west, along(west, 330, 520)), speed: 18 }); },
     *play(g) {
       const { hands, lens, player, world } = g, B = BUNKERS[2], s0 = along(west, 330, 520), stop = along(west, B.x, B.z) - 13;
@@ -157,7 +157,7 @@ export const CHAPTERS = {
   },
 
   lake: {
-    title: 'Kettle Lake', secs: 100,
+    title: 'Kettle Lake', secs: 61,
     set(g) { g.place({ x: -640, z: 452, yaw: 1.95, mode: 'skis', weather: 'day', sled: { x: -404, z: 392, yaw: 2.2 } }); g.lens.snap({ yaw: 0.7, pitch: 0.02, zoom: 1.5 }); },
     *play(g) {
       const { hands, lens, player } = g;
@@ -187,7 +187,7 @@ export const CHAPTERS = {
   },
 
   dusk: {
-    title: 'Lamp Light', secs: 75,
+    title: 'Lamp Light', secs: 48,
     set(g) { g.settle(0); g.rules.weatherOverride = null; g.rules.worldTime = 588; g.rules.currentMood = 'day'; g.host.switchMood('day', true); g.place({ ...start(back(east), 60), speed: 16 }); },
     *play(g) {
       const { hands, lens } = g, road = back(east), stop = along(road, -196, 474);
@@ -204,7 +204,7 @@ export const CHAPTERS = {
   },
 
   build: {
-    title: 'Nine Roofs', secs: 70, after: 'ridge',
+    title: 'Nine Roofs', secs: 58, after: 'ridge',
     set(g) { g.place({ x: -196, z: 474, yaw: 1.35, weather: 'night' }); },
     *play(g) {
       const { lens, rules, world, held } = g, cur = world.town.cursor;
@@ -245,7 +245,7 @@ export const CHAPTERS = {
   },
 
   storm: {
-    title: 'Weather Coming', secs: 75,
+    title: 'Weather Coming', secs: 36,
     set(g) { g.place({ ...start(back(north), 60), speed: 17, weather: 'day' }); },
     *play(g) {
       const { hands, lens } = g, road = back(north);
@@ -266,7 +266,7 @@ export const CHAPTERS = {
 
   // ---------------------------------------------------------------- up
   launch: {
-    title: 'Hold F', secs: 52,
+    title: 'Hold F', secs: 31,
     set(g) { g.settle(9); g.launch.launchCount = 0; g.place({ x: -330, z: 236, yaw: 0.62, speed: 17, weather: 'day' }); },
     *play(g) {
       const { hands, lens, player, held } = g;
@@ -281,7 +281,7 @@ export const CHAPTERS = {
   },
 
   sky: {
-    title: 'Above the Weather', secs: 170, after: 'launch',
+    title: 'Above the Weather', secs: 114, after: 'launch',
     set(g) { g.settle(9); g.place({ mode: 'flying', x: -120, z: 200, y: 312, yaw: 0.2, speed: 34, awake: true }); },
     *play(g) {
       const { hands, lens, player, touch } = g;
@@ -316,7 +316,7 @@ export const CHAPTERS = {
   },
 
   city: {
-    title: 'The City of Bells', secs: 105, after: 'sky',
+    title: 'The City of Bells', secs: 50, after: 'sky',
     set(g) { g.settle(9); g.place({ mode: 'flying', x: -40, z: 380, y: 330, yaw: 0.1, speed: 34, awake: true }); },
     *play(g) {
       const { hands, lens, player, world } = g, C = CLOUD_DECK;
@@ -347,7 +347,7 @@ export const CHAPTERS = {
   },
 
   hall: {
-    title: 'His Hall', secs: 100, after: 'city',
+    title: 'His Hall', secs: 90, after: 'city',
     set(g) { g.settle(9); g.place({ mode: 'terrace', x: CLOUD_DECK.cityX, z: CLOUD_DECK.cityZ - 18.2, yaw: 0 }); },
     *play(g) {
       const { lens, held, world } = g, tour = world.santaHall.tour, ip = world.interiorPlayer;
@@ -374,7 +374,7 @@ export const CHAPTERS = {
   },
 
   gold: {
-    title: 'Gold Leaf', secs: 110,
+    title: 'Gold Leaf', secs: 79,
     set(g) { g.settle(9); g.place({ mode: 'flying', x: 120, z: 300, y: 330, yaw: 0.5, speed: 36, weather: 'night', awake: true }); },
     *play(g) {
       const { hands, lens, player } = g;
@@ -394,7 +394,7 @@ export const CHAPTERS = {
   },
 
   home: {
-    title: 'Down Again', secs: 80, after: 'gold',
+    title: 'Down Again', secs: 56, after: 'gold',
     set(g) { g.settle(9); g.place({ mode: 'flying', x: -60, z: 250, y: 326, yaw: -0.4, speed: 34, weather: 'night', awake: true }); },
     *play(g) {
       const { hands, lens, player } = g, T = TOWN_CENTER;
@@ -458,7 +458,7 @@ for (const p of PRINTS) CHAPTERS[p.id] = p;
 
 export const STYLES = {
   // The marathon: a day, a night, and the sky
-  long: { title: 'The Long Way Up', chapters: ['pass', 'woods', 'slopes', 'row', 'lake', 'dusk', 'ridge', 'build', 'storm', 'launch', 'sky', 'city', 'hall', 'gold', 'home'] },
+  long: { title: 'The Long Way Up', chapters: ['pass', 'woods', 'slopes', 'row', 'lake', 'finds', 'dusk', 'ridge', 'build', 'gate', 'storm', 'launch', 'sky', 'city', 'hall', 'gold', 'home'] },
   fast: { title: 'Flat Out', chapters: ['dash', 'vault', 'rapids', 'plunge'] },
   quiet: { title: 'Quiet Feet', chapters: ['slopes', 'finds', 'lake', 'ridge'] },
   prints: { title: 'The Picture Book', chapters: PRINTS.map(p => p.id) },

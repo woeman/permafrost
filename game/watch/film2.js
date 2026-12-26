@@ -17,7 +17,7 @@ export function quiet({ climb, ride }) {
   return {
     // ---------------------------------------------------------------- on skis and on foot
     slopes: {
-      title: 'First Tracks', secs: 60,
+      title: 'First Tracks', secs: 40,
       set(g) { g.place({ x: -600, z: -120, yaw: 0.9, mode: 'skis', weather: 'day', sled: FAR }); g.lens.snap({ yaw: -0.6, pitch: -0.02, zoom: 1.9 }); },
       *play(g) {
         const { hands, lens } = g;
@@ -39,7 +39,7 @@ export function quiet({ climb, ride }) {
     },
 
     finds: {
-      title: 'Small Things', secs: 75,
+      title: 'Small Things', secs: 47,
       set(g) { const z = 548; g.place({ x: runX(z) + 34, z, yaw: -0.4, mode: 'skis', weather: 'day', sled: FAR }); g.lens.snap({ yaw: 0.5, zoom: 1.4 }); },
       *play(g) {
         const { hands, lens, player } = g;
@@ -51,6 +51,7 @@ export function quiet({ climb, ride }) {
             view.dx = Math.sin(a) * r; view.dz = Math.cos(a) * r;
           }
           lens.paint({ secs: secs + 1.5, fov: view.fov ?? 34, eye: t => { const ex = x + view.dx + (view.sx || 0) * t, ez = z + view.dz + (view.sz || 0) * t; return [ex, h(ex, ez) + view.up, ez]; }, look: () => [x + (view.lx || 0), h(x, z) + (view.ly ?? 1), z + (view.lz || 0)] });
+          g.hush();                                              // one thing to read at a time
           yield* g.wait(1.2);
           yield* g.use(secs); g.strips.hideSpeech();
         }
@@ -67,7 +68,7 @@ export function quiet({ climb, ride }) {
     },
 
     ridge: {
-      title: 'The Hill', secs: 70,
+      title: 'The Hill', secs: 45,
       set(g) { g.place({ x: -392, z: 604, yaw: 1.75, mode: 'skis', weather: 'night', sled: { x: -190, z: 470, yaw: 1.3 } }); g.lens.snap({ yaw: 0.4, zoom: 1.5 }); },
       *play(g) {
         const { hands, lens, player } = g, W = CAMP_WORKERS[2];
@@ -93,14 +94,35 @@ export function quiet({ climb, ride }) {
     },
 
     // ---------------------------------------------------------------- fast
+    gate: {
+      title: 'Lights on the Run', secs: 42,
+      set(g) { g.settle(9); g.place({ x: runX(440), z: 440, yaw: Math.atan2(runX(450) - runX(440), 10), speed: 14, weather: 'night' }); g.lens.snap({ yaw: 0.3, zoom: 1.3, pitch: 0.02 }); },
+      *play(g) {
+        const { hands, lens } = g, at = onRun;
+        yield* hands.follow(piece(run, at(434), at(872)), { pace: 17, weave: 0.02, stop: true, cues: [
+          [at(478), () => lens.pass({ side: 1, ahead: 40, off: 5.5, up: 0.8, fov: 40, max: 8 })],
+          [at(545), () => lens.beside({ yaw: 1.3, dist: 9, up: 1.2, fov: 42, max: 7, swing: 0.7 })],
+          [at(622), () => { const p = run.at(at(672)); lens.still({ from: [p.x + 16, 9, p.z - 6], to: [p.x + 11, 6.5, p.z + 4], secs: 7, fov: 40 }); }],
+          [at(706), () => hands.leap()],
+          [at(716), () => lens.beside({ yaw: 0.4, dist: 10, up: 0.9, fov: 42, max: 6, swing: -0.6, lead: 3 })],
+          [at(790), () => lens.turn({ yaw: -0.3, pitch: -0.2, zoom: 1.4, slow: 2.4 })],
+        ] });
+        lens.turn({ yaw: 0.4, pitch: -0.34, zoom: 1.6, slow: 3.4 });
+        yield* g.wait(3.4); g.strips.hideSpeech();
+        const p = g.player; // the whole wall, and one small lamp under it
+        lens.paint({ secs: 12, fov: 50, eye: t => { const z = p.z - 30 - t * 1.6, x = p.x + 9; return [x, h(x, z) + 1.6 + t * 0.35, z]; }, look: t => [p.x * 0.7, p.y + 9 + t * 0.3, p.z + 20] });
+        yield* g.wait(10);
+      },
+    },
+
     dash: {
-      title: 'Flat Out', secs: 45,
+      title: 'Flat Out', secs: 42,
       set(g) { g.place({ x: runX(20), z: 20, yaw: Math.atan2(runX(30) - runX(20), 10), speed: 26, weather: 'day' }); g.lens.snap({ yaw: 0.3, zoom: 0.85, pitch: 0.02 }); },
       *play(g) {
         const { hands, lens } = g, at = onRun, leap = () => hands.leap();
         yield* hands.follow(piece(run, 10, at(878)), { pace: 38, burst: true, weave: 0.02, cues: [
           [at(70), () => lens.beside({ yaw: 2.6, dist: 6, up: 0.4, fov: 66, max: 4.5, swing: -0.9 })],
-          [at(150), () => lens.pass({ side: -1, ahead: 52, off: 4, up: 0.5, fov: 54 })],
+          [at(150), () => lens.pass({ side: -1, ahead: 52, off: 5.5, up: 0.5, fov: 50 })],
           [at(202), leap],
           [at(262), () => lens.beside({ yaw: -0.35, dist: 8.5, up: 0.5, fov: 56, max: 4, swing: 0.7, lead: 4 })],
           [at(350), () => lens.turn({ yaw: -0.5, pitch: 0.04, zoom: 0.9, slow: 0.9 })],
@@ -116,7 +138,7 @@ export function quiet({ climb, ride }) {
     },
 
     vault: {
-      title: 'Off the Edge', secs: 40,
+      title: 'Off the Edge', secs: 33,
       set(g) { g.launch.launchCount = 0; g.settle(9); g.place({ x: -480, z: 40, yaw: 0.75, mode: 'skis', speed: 14, weather: 'night' }); },
       *play(g) {
         const { hands, lens, player, held } = g;
@@ -130,7 +152,7 @@ export function quiet({ climb, ride }) {
     },
 
     rapids: {
-      title: 'The Fast Water', secs: 75, after: 'vault',
+      title: 'The Fast Water', secs: 60, after: 'vault',
       set(g) { g.settle(9); g.place({ mode: 'flying', x: 60, z: 180, y: 322, yaw: -0.5, speed: 50, awake: true }); },
       *play(g) {
         const { lens } = g;
@@ -141,7 +163,7 @@ export function quiet({ climb, ride }) {
     },
 
     plunge: {
-      title: 'All the Way Down', secs: 40, after: 'rapids',
+      title: 'All the Way Down', secs: 38, after: 'rapids',
       set(g) { g.settle(9); g.place({ mode: 'flying', x: 150, z: 500, y: 322, yaw: 2.6, speed: 48, awake: true }); },
       *play(g) {
         const { hands, lens, player } = g;
@@ -167,51 +189,52 @@ export function quiet({ climb, ride }) {
 // ---------------------------------------------------------------- the picture book
 // Each picture: where the player starts, how the view is composed, what crosses it, and for how long.
 export const PRINTS = [
-  { id: 'print-dogs', title: 'Six Dogs', secs: 11, *play(g) {
+  { id: 'print-dogs', title: 'Six Dogs', secs: 12, *play(g) {
     yield* g.wait(6.4);
     g.touch.brake = false;
     yield* g.hands.follow(piece(run, onRun(16), onRun(150)), { pace: 22, until: s => s > 58 });
   }, set(g) { g.place({ x: runX(16), z: 16, yaw: Math.atan2(runX(26) - runX(16), 10), weather: 'day' }); g.touch.brake = true;
     g.lens.paint({ secs: 14, fov: 32, eye: t => snow(runX(31) + 3.6 - t * 0.09, 0.75 + t * 0.02, 31.5), look: () => snow(runX(22), 0.95, 22.5) }); } },
-  { id: 'print-sun', title: 'Into the Sun', secs: 12, *play(g) {
-    yield* g.hands.follow(piece(run, onRun(300), onRun(640)), { pace: 21, until: s => s > 235 });
-  }, set(g) { const z = 306; g.place({ x: runX(z), z, yaw: Math.atan2(runX(z + 10) - runX(z), 10), speed: 18, weather: 'day' });
-    g.lens.paint({ secs: 15, fov: 34, k: 3, eye: t => snow(runX(424) + 40 - t * 0.3, 0.9, 424), look: () => [runX(424), h(runX(424), 424) + 5.4, 424 + (g.player.z + 6 - 424) * 0.42] }); } },
-  { id: 'print-pines', title: 'Between the Pines', secs: 12, *play(g) {
+  { id: 'print-sun', title: 'Into the Sun', secs: 9, *play(g) { // the sun sits low in the north, all day
+    const x = runX(392) + 4.2;
+    yield* g.hands.follow(curve([[x + 40, 404], [x + 22, 409], [x, 411], [x - 22, 411], [x - 60, 414]], 6), { pace: 8, weave: 0.01, until: s => s > 64 });
+  }, set(g) { const x = runX(392) + 4.2; g.place({ x: x + 40, z: 404, yaw: -1.3, speed: 10, weather: 'day' });
+    g.lens.paint({ secs: 15, fov: 44, k: 2.2, eye: t => snow(x, 0.7 + t * 0.05, 392), look: () => [x + (g.player.x - x) * 0.28, h(x, 392) + 4.6, 412] }); } },
+  { id: 'print-pines', title: 'Between the Pines', secs: 20, *play(g) {
     yield* g.hands.follow(curve([[395, 250], [378, 282], [352, 300], [338, 326], [312, 338], [282, 336], [240, 326]], 7), { pace: 15, weave: 0.02 });
   }, set(g) { g.place({ x: 395, z: 250, yaw: -0.5, mode: 'skis', speed: 9, weather: 'day' });
     g.lens.paint({ secs: 16, fov: 44, k: 2.5, eye: t => [336 - t * 0.5, h(336, 300) + 17, 278 + t * 0.6], look: () => [g.player.x, g.player.y, g.player.z] }); } },
-  { id: 'print-wall', title: 'The Wall', secs: 13, *play(g) {
+  { id: 'print-wall', title: 'The Wall', secs: 16, *play(g) {
     yield* g.hands.follow(curve([[110, 838], [60, 868], [10, 880], [-40, 868], [-96, 846], [-150, 820]], 8), { pace: 19 });
   }, set(g) { g.place({ x: 110, z: 838, yaw: -1.1, speed: 17, weather: 'day' });
     g.lens.paint({ secs: 16, fov: 52, eye: t => snow(-6 + t * 0.4, 1.4, 815), look: () => [2, 34, 930] }); } },
-  { id: 'print-ice', title: 'Black Ice', secs: 13, *play(g) {
-    yield* g.hands.follow(curve([[-392, 330], [-416, 340], [-440, 356], [-462, 352], [-478, 366], [-500, 372]], 5), { pace: 9.5, weave: 0.01 });
-  }, set(g) { g.place({ x: -392, z: 330, yaw: -1.2, mode: 'skis', speed: 9, weather: 'day' });
-    g.lens.paint({ secs: 16, fov: 46, k: 2, eye: t => [-428 - t * 0.5, 31 + t * 0.35, 300], look: () => [g.player.x, 18, g.player.z + 6] }); } },
-  { id: 'print-lamps', title: 'Lamps', secs: 13, *play(g) {
+  { id: 'print-ice', title: 'On the Ice', secs: 11, *play(g) {
+    yield* g.hands.follow(curve([[-414, 356], [-428, 359], [-442, 357], [-456, 360], [-470, 357], [-490, 360]], 5), { pace: 4.6, weave: 0.01, until: s => s > 58 });
+  }, set(g) { g.place({ x: -414, z: 356, yaw: -1.3, mode: 'skis', speed: 6, weather: 'day', sled: FAR });
+    g.lens.paint({ secs: 16, fov: 38, k: 2, eye: t => [-440 - t * 0.5, 18.7 + t * 0.04, 346], look: () => [-440 + (g.player.x + 440) * 0.4, 20.6, 358] }); } },
+  { id: 'print-lamps', title: 'Lamps', secs: 14, *play(g) {
     yield* g.hands.follow(piece(run, onRun(520), onRun(860)), { pace: 19, until: s => s > 250 });
   }, set(g) { const z = 526; g.place({ x: runX(z), z, yaw: Math.atan2(runX(z + 10) - runX(z), 10), speed: 17, weather: 'night' });
     g.lens.paint({ secs: 16, fov: 40, k: 2, eye: t => [runX(620) + 30, h(runX(620), 620) + 22 + t * 0.3, 590], look: () => [g.player.x, g.player.y, g.player.z + 7] }); } },
-  { id: 'print-storm', title: 'White Out', secs: 11, *play(g) {
-    yield* g.hands.follow(piece(run, onRun(120), onRun(330)), { pace: 19, until: s => s > 128 });
+  { id: 'print-storm', title: 'White Out', secs: 10, *play(g) {
+    yield* g.hands.follow(piece(run, onRun(120), onRun(330)), { pace: 14, until: s => s > 128 });
   }, set(g) { const z = 126; g.place({ x: runX(z), z, yaw: Math.atan2(runX(z + 10) - runX(z), 10), speed: 17, weather: 'storm' });
     const z1 = 214, ex = runX(z1) + 2.6; g.lens.paint({ secs: 16, fov: 22, k: 4, eye: () => snow(ex, 1.3, z1), look: () => [g.player.x, g.player.y + 1, g.player.z] }); } },
-  { id: 'print-home', title: 'Home', secs: 14, *play(g) {
+  { id: 'print-home', title: 'Home', secs: 13, *play(g) {
     yield* g.hands.follow(curve([[-86, 452], [-110, 452], [-132, 460], [-146, 471], [-151, 476]], 6), { pace: 9, stop: true, weave: 0.01 });
     yield* g.wait(4);
   }, set(g) { g.settle(9); g.place({ x: -86, z: 452, yaw: -1.5, speed: 12, weather: 'night' });
     const T = TOWN_CENTER; g.lens.paint({ secs: 20, fov: 38, eye: t => [T.x - 26 + t * 0.6, 26.5 + t * 0.15, T.z - 42], look: () => [T.x + 4, 25.5, T.z + 6] }); } },
-  { id: 'print-over', title: 'Something Overhead', secs: 11, *play(g) {
+  { id: 'print-over', title: 'Something Overhead', secs: 8, *play(g) {
     const T = TOWN_CENTER;
-    yield* g.hands.fly(curve([[T.x + 70, T.z - 150, 62], [T.x + 34, T.z - 70, 47], [T.x, T.z + 6, 43], [T.x - 40, T.z + 90, 56], [T.x - 90, T.z + 190, 88]], 10), {});
+    yield* g.hands.fly(curve([[T.x + 70, T.z - 150, 62], [T.x + 34, T.z - 70, 47], [T.x, T.z + 6, 43], [T.x - 40, T.z + 90, 56], [T.x - 90, T.z + 190, 88]], 10), { until: () => g.player.z > T.z + 58 });
   }, set(g) { g.settle(9); const T = TOWN_CENTER; g.place({ mode: 'flying', x: T.x + 70, z: T.z - 150, y: 62, yaw: -0.4, speed: 30, weather: 'night', awake: true });
     g.lens.paint({ secs: 16, fov: 56, k: 3, eye: () => snow(T.x - 8, 1.5, T.z - 26), look: () => [g.player.x * 0.5 + T.x * 0.5, g.player.y * 0.55 + 12, g.player.z * 0.6 + (T.z + 12) * 0.4] }); } },
-  { id: 'print-arch', title: 'A Door in the Sky', secs: 13, *play(g) {
+  { id: 'print-arch', title: 'A Door in the Sky', secs: 14, *play(g) {
     yield* g.hands.fly(curve([[-190, 230, 312], [-140, 292, 315], [-95, 345, 317], [-52, 400, 322], [0, 470, 330]], 12), { slow: s => s > 60 });
   }, set(g) { g.place({ mode: 'flying', x: -190, z: 230, y: 312, yaw: 0.68, speed: 32, weather: 'day', awake: true });
     g.lens.paint({ secs: 17, fov: 50, k: 2, eye: t => [-34 - t * 0.6, 318 + t * 0.5, 418], look: () => [g.player.x * 0.55 - 95 * 0.45, 325, g.player.z * 0.55 + 345 * 0.45] }); } },
-  { id: 'print-city', title: 'The City at Night', secs: 14, *play(g) {
+  { id: 'print-city', title: 'The City at Night', secs: 18, *play(g) {
     yield* g.hands.fly(curve([[-150, 520, 336], [-80, 545, 344], [-10, 540, 350], [70, 552, 346], [140, 590, 340], [190, 660, 338]], 12), { slow: true });
   }, set(g) { g.place({ mode: 'flying', x: -150, z: 520, y: 336, yaw: 1.2, speed: 24, weather: 'night', awake: true });
     g.lens.paint({ secs: 24, fov: 40, k: 2, eye: t => [18 - t * 0.9, 318 + t * 0.5, 478], look: () => [CLOUD_DECK.cityX, 345, CLOUD_DECK.cityZ] }); } },

@@ -62,6 +62,7 @@ export function createWatch(host) {
     *wait(secs) { for (let t = 0; t < secs; t += DT) yield; },
     *until(test, max = 30) { for (let t = 0; t < max && !test(); t += DT) yield; },
     caption(text, secs = 4.2) { label.textContent = text; label.classList.add('on'); captionLeft = secs; },
+    hush() { label.classList.remove('on'); captionLeft = 0; },
     act: host.act,
     // E, and then a moment to look at what it did
     *use(secs = 0.5) { host.act(); yield* g.wait(secs); },

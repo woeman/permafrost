@@ -776,6 +776,7 @@ function stepAutoGather(dt) {
 }
 
 function tick(now) {
+  if (!watch) world.precompile(renderer);
   requestAnimationFrame(tick);
   const gap = now - lastNow;
   lastNow = now;

@@ -26,6 +26,8 @@ const wide = () => w.document.documentElement.scrollWidth > w.innerWidth;
 const top = async () => { w.document.querySelector('[data-action="restart"]').click(); await sleep(400); }; // Run from the Low Pass
 const S = {
   async start() { snap('start'); },
+  async wait() { for (let i = 0; i < 6; i++) { await sleep(3000); snap('listening'); } },
+  async listen() { await top(); down('w'); for (let i = 0; i < 8; i++) { await sleep(2000); snap('driving'); } up('w'); await tap('Escape'); await sleep(3000); snap('paused'); await tap('Escape'); },
   async drive() {
     await top(); pf.setTimeScale(3); down('w'); await until('speed', () => st().speed > 14); snap('sleigh running');
     const y = st().y; down(' '); await until('a jump', () => !st().grounded, 6); up(' '); snap('in the air'); await until('landing', () => st().grounded, 10); snap('landed, jumps ' + st().jumpsCleared);
@@ -70,7 +72,7 @@ const S = {
   async town() { pf.go('settlement'); await sleep(2500); snap('settlement'); },
   async sky() { pf.go('skyCity'); await sleep(2500); snap('sky city'); },
   async hall() { pf.enterSantaHall(); await sleep(3000); snap("Santa's hall"); },
-  async land() { pf.fly({ x: 0, y: 60, z: 300 }); pf.setTimeScale(3); await sleep(300); down('s'); down('k'); await until('landing', () => st().mode !== 'flying', 25); up('s'); up('k'); snap('landed'); await sleep(2500); snap('later'); },
+  async land() { pf.fly({ x: 0, y: 60, z: 300 }); pf.setTimeScale(3); await sleep(1500); await tap('e'); await until('landing', () => st().mode !== 'flying', 25); snap('landed'); await sleep(2500); snap('later'); },
 };
 try {
   await load(); say(`${W}x${H}`, q.has('no3d') ? 'fake 3D' : 'real 3D', navigator.userAgent.replace(/.*(Chrom\S+).*/, '$1')); await sleep(1500);

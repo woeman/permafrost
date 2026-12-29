@@ -40,7 +40,10 @@ export function serializeSave(rules, player = null) {
       active: [...(rules.errands?.active || [])],
       done: [...(rules.errands?.done || [])],
       declined: [...(rules.errands?.declined || [])],
+      prog: rules.errands?.prog ? JSON.parse(JSON.stringify(rules.errands.prog)) : {},
     },
+    catchCount: rules.catchCount || 0,
+    carveCount: rules.carveCount || 0,
     flags: { ...(rules.flags || {}) },
     stats: { ...(rules.stats || {}) },
     workerTalkDays: { ...(rules.workerTalkDays || {}) },
@@ -145,7 +148,15 @@ export function applySaveData(raw, rules = createRulesState()) {
         rules.errands[k] = data.errands[k].filter(id => typeof id === 'string');
       }
     }
+    if (data.errands.prog && typeof data.errands.prog === 'object') {
+      rules.errands.prog = {};
+      for (const [eid, pv] of Object.entries(data.errands.prog)) {
+        if (pv && typeof pv === 'object' && !Array.isArray(pv)) rules.errands.prog[eid] = { ...pv };
+      }
+    }
   }
+  if (Number.isFinite(Number(data.catchCount))) rules.catchCount = Math.max(0, Math.floor(Number(data.catchCount)));
+  if (Number.isFinite(Number(data.carveCount))) rules.carveCount = Math.max(0, Math.floor(Number(data.carveCount)));
   if (data.flags && typeof data.flags === 'object') {
     rules.flags.visitedGate = !!data.flags.visitedGate;
     rules.flags.visitedLowPass = !!data.flags.visitedLowPass;

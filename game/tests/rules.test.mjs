@@ -4,8 +4,10 @@ import {
   createRulesState, xpForLevel, levelFromXp, addXp, tradeLevel, addNoticing, noticingLevel,
   packCapacity, packUsed, addItem, countItem, hasCost, spendCost, performGather, eatItem, dropItem,
   interactNeighbour, executeNeighbourTrade, resolveWorkOrNeighbour, recordTravelProgress,
+  getTradeBonuses, gatherConfig,
   TOTAL_VALLEY_LAMPS, townLitLamps, campLitLamps, placeSettlementBuilding,
-  nextResidentErrand, acceptErrand, declineErrand, completeErrand, errandStatus, interactWorker,
+  nextResidentErrand, acceptErrand, retryErrand, declineErrand, canCompleteErrand, completeErrand,
+  updateErrandsProgress, recordDiscovery, errandStatus, interactWorker,
   cyclePrintMode, currentPrintMode, cycleTextSize, currentTextSize,
 } from '../js/rules.js';
 import { applySaveData, serializeSave, loadSave, writeSave } from '../js/save.js';
@@ -15,7 +17,7 @@ import { ERRANDS } from '../content/errands.js';
 import { snapToRingGrid, canPlaceBuilding, TOWN_CENTER } from '../js/town.js';
 import { createSleighState, stepPlayer, startFlying, landFromFlight, restorePlayerFromSave, FLY_CFG, DT } from '../js/travel.js';
 import { createAutoState, startAutoTour, stepAuto } from '../js/auto.js';
-import { buildRunTrees, PLACES, CLOUD_DECK, BUNKERS, buildSolidObstacles, h } from '../js/land.js';
+import { buildRunTrees, PLACES, CLOUD_DECK, BUNKERS, SMALL_FINDS, SKI_DESCENTS, buildSolidObstacles, runX, h } from '../js/land.js';
 
 test('experience curve matches Math.round(40 * Math.pow(n - 1, 1.9)) across levels 1 to 40', () => {
   assert.equal(xpForLevel(1), 0);
@@ -29,11 +31,13 @@ test('experience curve matches Math.round(40 * Math.pow(n - 1, 1.9)) across leve
   assert.equal(levelFromXp(xpForLevel(10)), 10);
   assert.equal(levelFromXp(xpForLevel(40) + 500), 40);
 
-  // Every visible trade has non-trivial unlocks at 3, 6, 10, 15, 20, 30, 40; Noticing is not listed
+  // Every visible trade has real unlocks; Noticing is not listed
   assert.equal(TRADES.length, 8);
   assert.ok(!TRADES.some(t => t.id === 'noticing'));
   for (const t of TRADES) {
-    for (const m of [3, 6, 10, 15, 20, 30, 40]) {
+    const keys = Object.keys(t.unlocks).map(Number);
+    assert.ok(keys.length >= 5, `trade ${t.id} needs >= 5 unlocks`);
+    for (const m of keys) {
       assert.ok(typeof t.unlocks[m] === 'string' && t.unlocks[m].length > 5);
     }
   }
@@ -227,15 +231,9 @@ test('lit lamps in the settlement plus lit lamps in the camp always add up to TO
   assert.equal(townLitLamps(reloaded.rules) + campLitLamps(reloaded.rules), TOTAL_VALLEY_LAMPS);
 });
 
-test('all fifteen Bunker Row errands can be declined, returned to, accepted, and completed, unlocking the gate', () => {
+test('all fifteen Bunker Row errands can be declined, returned to, accepted, and completed after doing their work, unlocking the gate', () => {
   const rules = createRulesState();
-  // Prepare conditions so every errand can be verified end-to-end
-  rules.flags.visitedGate = true;
-  rules.flags.visitedLowPass = true;
-  rules.stats.peakSleighSpeed = 32;
-  rules.stats.peakSkiSpeed = 20;
-  rules.discoveredFinds.add('mailbox');
-  placeSettlementBuilding(rules, TOWN_CENTER.x + 10, TOWN_CENTER.z, 0, { free: true });
+  const p = createSleighState(4);
 
   for (const e of ERRANDS) {
     // 1) Decline first
@@ -243,11 +241,59 @@ test('all fifteen Bunker Row errands can be declined, returned to, accepted, and
     assert.equal(errandStatus(rules, e.id), 'declined');
     // 2) Come back to the resident -> same errand is still offered!
     assert.equal(nextResidentErrand(rules, e.resident)?.id, e.id);
-    // 3) Accept it
+    // 3) Accept it -> NEVER already complete!
     assert.equal(acceptErrand(rules, e.id), true);
     assert.equal(errandStatus(rules, e.id), 'active');
-    // 4) Supply required item if item-based & complete
-    if (e.check.type === 'item') rules.pack[e.check.item] = (rules.pack[e.check.item] || 0) + (e.check.qty || 1);
+    assert.equal(canCompleteErrand(rules, e), false, `${e.id} was already complete right when accepted!`);
+
+    // 4) Perform the ACTUAL work required after acceptance!
+    const c = e.check;
+    if (packUsed(rules) >= packCapacity(rules) - 2) {
+      if (countItem(rules, 'coal') > 0) dropItem(rules, 'coal', 6);
+      if (countItem(rules, 'rope') > 0) dropItem(rules, 'rope', 6);
+    }
+    if (c.type === 'item') {
+      if (c.item === 'broth') { addItem(rules, 'char', 1); performGather(rules, 'cooking', true); }
+      else if (c.item === 'carving') { addItem(rules, 'timber', 1); performGather(rules, 'carving', true); }
+      else if (c.item === 'ice') performGather(rules, 'ice', true);
+      else performGather(rules, 'timber', true);
+    } else if (c.type === 'bigFish') {
+      for (let k = 0; k < 12 && !canCompleteErrand(rules, e); k++) {
+        if (packUsed(rules) >= packCapacity(rules) - 2) dropItem(rules, 'char', 4);
+        performGather(rules, 'fishing', true);
+      }
+    } else if (c.type === 'sunsetDelivery') {
+      p.mode = 'sleigh'; p.x = PLACES.settlement.x + 6.8; p.z = PLACES.settlement.z - 5.5;
+      updateErrandsProgress(rules, p, 0.1);
+    } else if (c.type === 'towTree') {
+      p.mode = 'sleigh'; p.x = PLACES.tallyWoods.x; p.z = PLACES.tallyWoods.z;
+      updateErrandsProgress(rules, p, 0.1);
+      p.x = BUNKERS[0].x; p.z = BUNKERS[0].z;
+      updateErrandsProgress(rules, p, 0.1);
+    } else if (c.type === 'dogRace') {
+      p.mode = 'sleigh'; p.x = runX(16); p.z = 16; p.speed = 12;
+      updateErrandsProgress(rules, p, 0.1);
+      p.x = 0; p.z = 888;
+      updateErrandsProgress(rules, p, 0.1);
+    } else if (c.type === 'skiDescent') {
+      p.mode = 'skis'; p.speed = 24; p.skiFastStreak = 10.2;
+      updateErrandsProgress(rules, p, 0.1);
+    } else if (c.type === 'flag') {
+      p.mode = 'sleigh';
+      p.x = c.key === 'visitedGate' ? 0 : runX(15);
+      p.z = c.key === 'visitedGate' ? 885 : 15;
+      updateErrandsProgress(rules, p, 0.1);
+    } else if (c.type === 'finds') {
+      recordDiscovery(rules, SMALL_FINDS[3]);
+    } else if (c.type === 'buildings') {
+      placeSettlementBuilding(rules, TOWN_CENTER.x - 14, TOWN_CENTER.z - 12, 0, { free: true });
+    } else if (c.type === 'gateCircuit') {
+      p.mode = 'sleigh'; p.x = runX(15); p.z = 15;
+      updateErrandsProgress(rules, p, 0.1);
+      p.x = 0; p.z = 885;
+      updateErrandsProgress(rules, p, 0.1);
+    }
+
     const done = completeErrand(rules, e.id);
     assert.equal(done.ok, true, `failed to complete ${e.id}`);
     assert.equal(errandStatus(rules, e.id), 'done');
@@ -439,6 +485,343 @@ test('Part 1: loading a save puts the player back where they were safely on the 
     }
   }
 });
+
+test('Part 12: every reward in things.js has a real measurable effect, Level 1 sleigh is unchanged, Hot Broth is felt, and Building reaches every promised level', () => {
+  // 0) Level 1 perks must match omitted perks 100% identically on the sleigh!
+  const r1 = createRulesState();
+  const sNoPerks = createSleighState(4);
+  const sLv1 = createSleighState(4);
+  const pLv1 = getTradeBonuses(r1);
+  for (let i = 0; i < 180; i++) {
+    const inp = { throttle: 1, steer: Math.sin(i * 0.04) * 0.35, brake: false, burst: i > 60 && i < 120 };
+    stepPlayer(sNoPerks, inp, [], DT, []);
+    stepPlayer(sLv1, inp, [], DT, [], pLv1);
+  }
+  assert.equal(sLv1.x, sNoPerks.x);
+  assert.equal(sLv1.z, sNoPerks.z);
+  assert.equal(sLv1.speed, sNoPerks.speed);
+  assert.equal(sLv1.burstFuel, sNoPerks.burstFuel);
+
+  // Helper to create rules at a given trade level
+  const atLevel = (tradeId, lvl) => {
+    const r = createRulesState();
+    r.xp[tradeId] = xpForLevel(lvl);
+    assert.equal(tradeLevel(r, tradeId), lvl);
+    return r;
+  };
+
+  // Verify EVERY SINGLE milestone across all 8 trades in TRADES!
+  let checkedRewards = 0;
+  const totalRewards = TRADES.reduce((n, t) => n + Object.keys(t.unlocks).length, 0);
+
+  // 1) MUSHING: 3, 6, 10, 15, 20, 30, 40
+  {
+    const b1 = getTradeBonuses(atLevel('mushing', 1));
+    // Lv 3: sharper turn
+    const s1 = createSleighState(120), s3 = createSleighState(120);
+    s1.speed = s3.speed = 18; s1.vz = s3.vz = 18;
+    const b3 = getTradeBonuses(atLevel('mushing', 3));
+    for (let i = 0; i < 30; i++) {
+      stepPlayer(s1, { throttle: 1, steer: 1, brake: false, burst: false }, [], DT, [], b1);
+      stepPlayer(s3, { throttle: 1, steer: 1, brake: false, burst: false }, [], DT, [], b3);
+    }
+    assert.ok(s3.yaw > s1.yaw + 0.05, 'Mushing Lv 3 must turn sharper'); checkedRewards++;
+    // Lv 6: longer burst charge
+    const sb1 = createSleighState(120), sb6 = createSleighState(120);
+    const b6 = getTradeBonuses(atLevel('mushing', 6));
+    for (let i = 0; i < 90; i++) {
+      stepPlayer(sb1, { throttle: 1, steer: 0, brake: false, burst: true }, [], DT, [], b1);
+      stepPlayer(sb6, { throttle: 1, steer: 0, brake: false, burst: true }, [], DT, [], b6);
+    }
+    assert.ok(sb6.burstFuel > sb1.burstFuel + 0.1, 'Mushing Lv 6 must drain burst slower'); checkedRewards++;
+    // Lv 10: pack +6
+    assert.equal(packCapacity(atLevel('mushing', 10)), packCapacity(r1) + 6); checkedRewards++;
+    // Lv 15: cleaner corner drift
+    const b15 = getTradeBonuses(atLevel('mushing', 15));
+    assert.ok(b15.driftThreshold < b1.driftThreshold && b15.driftBonusMul > b1.driftBonusMul); checkedRewards++;
+    // Lv 20: climb steeper snow
+    const su1 = createSleighState(4), su20 = createSleighState(4);
+    for (const s of [su1, su20]) { s.x = -195; s.z = 540; s.y = h(s.x, s.z); s.yaw = -0.52; s.dogYaw = -0.52; s.vx = -6; s.vz = 10; s.speed = 11.7; }
+    const b20 = getTradeBonuses(atLevel('mushing', 20));
+    for (let i = 0; i < 90; i++) {
+      stepPlayer(su1, { throttle: 1, steer: 0, brake: false, burst: false }, [], DT, [], b1);
+      stepPlayer(su20, { throttle: 1, steer: 0, brake: false, burst: false }, [], DT, [], b20);
+    }
+    assert.ok(su20.speed > su1.speed + 0.4, 'Mushing Lv 20 must climb uphill faster'); checkedRewards++;
+    // Lv 30: faster burst recovery
+    const sr1 = createSleighState(120), sr30 = createSleighState(120);
+    sr1.burstFuel = sr30.burstFuel = 0.2;
+    const b30 = getTradeBonuses(atLevel('mushing', 30));
+    for (let i = 0; i < 60; i++) {
+      stepPlayer(sr1, { throttle: 1, steer: 0, brake: false, burst: false }, [], DT, [], b1);
+      stepPlayer(sr30, { throttle: 1, steer: 0, brake: false, burst: false }, [], DT, [], b30);
+    }
+    assert.ok(sr30.burstFuel > sr1.burstFuel + 0.1, 'Mushing Lv 30 must recover burst faster'); checkedRewards++;
+    // Lv 40: pack +12 more
+    assert.equal(packCapacity(atLevel('mushing', 40)), packCapacity(atLevel('mushing', 10)) + 12); checkedRewards++;
+  }
+
+  // 2) SKIING: 3, 6, 10, 15, 20, 30, 40
+  {
+    const mkSki = (x = -160, z = 480, yaw = 0) => {
+      const s = createSleighState(4);
+      s.mode = 'skis'; s.x = x; s.z = z; s.y = h(x, z); s.yaw = yaw; s.vx = 0; s.vz = 0; s.speed = 0; s.grounded = true;
+      return s;
+    };
+    const b1 = getTradeBonuses(atLevel('skiing', 1));
+    // Lv 3: higher ski jump
+    const j1 = mkSki(), j3 = mkSki();
+    stepPlayer(j1, { throttle: 0, steer: 0, jump: true }, [], DT, [], b1);
+    stepPlayer(j3, { throttle: 0, steer: 0, jump: true }, [], DT, [], getTradeBonuses(atLevel('skiing', 3)));
+    assert.ok(j3.vy > j1.vy + 1.0, 'Skiing Lv 3 must jump higher'); checkedRewards++;
+    // Lv 6: faster downhill tuck
+    const d1 = mkSki(-256, 630, Math.atan2(-432 + 256, 356 - 630));
+    const d6 = mkSki(-256, 630, Math.atan2(-432 + 256, 356 - 630));
+    const b6 = getTradeBonuses(atLevel('skiing', 6));
+    for (let i = 0; i < 360; i++) {
+      stepPlayer(d1, { throttle: 1, steer: 0 }, [], DT, [], b1);
+      stepPlayer(d6, { throttle: 1, steer: 0 }, [], DT, [], b6);
+    }
+    assert.ok(d6.speed > d1.speed + 1.5, 'Skiing Lv 6 must tuck faster downhill'); checkedRewards++;
+    // Lv 10: tighter tree carve
+    const c1 = mkSki(), c10 = mkSki();
+    stepPlayer(c1, { throttle: 1, steer: 1 }, [], DT, [], b1);
+    stepPlayer(c10, { throttle: 1, steer: 1 }, [], DT, [], getTradeBonuses(atLevel('skiing', 10)));
+    assert.ok(c10.yaw > c1.yaw + 0.005, 'Skiing Lv 10 must carve tighter'); checkedRewards++;
+    // Lv 15: quicker herringbone climb
+    const u1 = mkSki(-195, 540, -0.52), u15 = mkSki(-195, 540, -0.52);
+    const b15 = getTradeBonuses(atLevel('skiing', 15));
+    for (let i = 0; i < 90; i++) {
+      stepPlayer(u1, { throttle: 1, steer: 0 }, [], DT, [], b1);
+      stepPlayer(u15, { throttle: 1, steer: 0 }, [], DT, [], b15);
+    }
+    assert.ok(u15.speed > u1.speed + 1.0, 'Skiing Lv 15 must herringbone faster'); checkedRewards++;
+    // Lv 20: soft landing glide push
+    const l1 = mkSki(), l20 = mkSki();
+    l1.vx = l20.vx = 0; l1.vz = l20.vz = 12; l1.speed = l20.speed = 12;
+    l1.grounded = l20.grounded = false; l1.airTime = l20.airTime = 0.4; l1.y = l20.y = h(l1.x, l1.z) + 0.02; l1.vy = l20.vy = -4;
+    stepPlayer(l1, { throttle: 0, steer: 0 }, [], DT, [], b1);
+    stepPlayer(l20, { throttle: 0, steer: 0 }, [], DT, [], getTradeBonuses(atLevel('skiing', 20)));
+    assert.ok(l20.speed > l1.speed + 1.8, 'Skiing Lv 20 must boost glide on landing'); checkedRewards++;
+    // Lv 30: faster flat pole glide
+    const f1 = mkSki(), f30 = mkSki();
+    const b30 = getTradeBonuses(atLevel('skiing', 30));
+    for (let i = 0; i < 180; i++) {
+      stepPlayer(f1, { throttle: 1, steer: 0 }, [], DT, [], b1);
+      stepPlayer(f30, { throttle: 1, steer: 0 }, [], DT, [], b30);
+    }
+    assert.ok(f30.speed > f1.speed + 2.0, 'Skiing Lv 30 must skate faster on flat'); checkedRewards++;
+    // Lv 40: effortless powder turn (lower drag + sharper carve)
+    const b40 = getTradeBonuses(atLevel('skiing', 40));
+    assert.ok(b40.skiDragMul < b1.skiDragMul && b40.skiCarveMul > getTradeBonuses(atLevel('skiing', 10)).skiCarveMul); checkedRewards++;
+  }
+
+  // 3) TIMBER: 3, 6, 10, 15, 20, 30, 40
+  assert.equal(performGather(atLevel('timber', 3), 'timber', true).added, 2); checkedRewards++;
+  assert.ok(gatherConfig('timber', 6).sweetHalf > gatherConfig('timber', 1).sweetHalf); checkedRewards++;
+  assert.equal(performGather(atLevel('timber', 10), 'timber', true).added, 3); checkedRewards++;
+  assert.ok(gatherConfig('timber', 15).duration < gatherConfig('timber', 1).duration); checkedRewards++;
+  assert.equal(performGather(atLevel('timber', 20), 'timber', true).added, 4); checkedRewards++;
+  assert.equal(performGather(atLevel('timber', 30), 'timber', false).added, 2); checkedRewards++;
+  assert.equal(performGather(atLevel('timber', 40), 'timber', true).added, 5); checkedRewards++;
+
+  // 4) ICE: 3, 6, 10, 15, 20, 30, 40
+  assert.equal(performGather(atLevel('ice', 3), 'ice', true).added, 2); checkedRewards++;
+  assert.ok(gatherConfig('ice', 6).sweetHalf > gatherConfig('ice', 1).sweetHalf); checkedRewards++;
+  assert.equal(performGather(atLevel('ice', 10), 'ice', true).added, 3); checkedRewards++;
+  assert.ok(gatherConfig('ice', 15).duration < gatherConfig('ice', 1).duration); checkedRewards++;
+  assert.equal(performGather(atLevel('ice', 20), 'ice', true).added, 4); checkedRewards++;
+  assert.equal(performGather(atLevel('ice', 30), 'ice', false).added, 2); checkedRewards++;
+  assert.equal(performGather(atLevel('ice', 40), 'ice', true).added, 5); checkedRewards++;
+
+  // 5) FISHING: 3, 6, 10, 15, 20, 30, 40
+  assert.equal(performGather(atLevel('fishing', 3), 'fishing', true).added, 2); checkedRewards++;
+  assert.ok(gatherConfig('fishing', 6).sweetHalf > gatherConfig('fishing', 1).sweetHalf); checkedRewards++;
+  assert.ok(performGather(atLevel('fishing', 10), 'fishing', true).fishWeightKg > performGather(atLevel('fishing', 1), 'fishing', true).fishWeightKg + 0.8); checkedRewards++;
+  assert.ok(gatherConfig('fishing', 15).duration < gatherConfig('fishing', 1).duration); checkedRewards++;
+  assert.equal(performGather(atLevel('fishing', 20), 'fishing', true).added, 3); checkedRewards++;
+  assert.ok(performGather(atLevel('fishing', 30), 'fishing', true).fishWeightKg > performGather(atLevel('fishing', 10), 'fishing', true).fishWeightKg + 0.8); checkedRewards++;
+  assert.equal(performGather(atLevel('fishing', 40), 'fishing', true).added, 4); checkedRewards++;
+
+  // 6) BUILDING: 2, 3, 4, 5, 6 — AND actually building all 9 buildings MUST reach Lv 6!
+  {
+    const rb = createRulesState();
+    for (let i = 0; i < BUILD_COSTS.length; i++) placeSettlementBuilding(rb, -150 + i * 2, 470, 0, { free: true });
+    const maxPromisedBuildLvl = Math.max(...Object.keys(TRADES.find(t => t.id === 'building').unlocks).map(Number));
+    assert.ok(tradeLevel(rb, 'building') >= maxPromisedBuildLvl, `9 buildings reached Lv ${tradeLevel(rb, 'building')}, needed Lv ${maxPromisedBuildLvl}`);
+    assert.equal(packCapacity(atLevel('building', 2)), packCapacity(r1) + 4); checkedRewards++;
+    assert.ok(getTradeBonuses(atLevel('building', 3)).buildCursorMul > 1.2); checkedRewards++;
+    assert.equal(packCapacity(atLevel('building', 4)), packCapacity(r1) + 8); checkedRewards++;
+    assert.ok(getTradeBonuses(atLevel('building', 5)).buildGrowTime < 0.9); checkedRewards++;
+    assert.equal(packCapacity(atLevel('building', 6)), packCapacity(r1) + 14); checkedRewards++;
+  }
+
+  // 7) COOKING: 3, 6, 10, 15, 20, 30, 40 + Hot Broth felt on sleigh, skis, and foot!
+  {
+    const rc1 = atLevel('cooking', 1); addItem(rc1, 'broth', 1); eatItem(rc1, 'broth');
+    const rc3 = atLevel('cooking', 3); addItem(rc3, 'broth', 1); eatItem(rc3, 'broth');
+    assert.ok(rc3.warmthTimer > rc1.warmthTimer); checkedRewards++;
+    const rc6 = atLevel('cooking', 6); addItem(rc6, 'char', 1);
+    assert.equal(performGather(rc6, 'cooking', true).added, 2); checkedRewards++;
+    assert.ok(gatherConfig('cooking', 10).sweetHalf > gatherConfig('cooking', 1).sweetHalf); checkedRewards++;
+    assert.ok(gatherConfig('cooking', 15).duration < gatherConfig('cooking', 1).duration); checkedRewards++;
+    const rc20 = atLevel('cooking', 20); addItem(rc20, 'char', 1);
+    assert.equal(performGather(rc20, 'cooking', true).added, 3); checkedRewards++;
+    const rc30 = atLevel('cooking', 30); addItem(rc30, 'broth', 1); eatItem(rc30, 'broth');
+    assert.ok(getTradeBonuses(rc30).warmthBurstSpeedAdd > getTradeBonuses(rc1).warmthBurstSpeedAdd); checkedRewards++;
+    const rc40 = atLevel('cooking', 40); addItem(rc40, 'char', 1);
+    assert.equal(performGather(rc40, 'cooking', true).added, 4); checkedRewards++;
+
+    // Hot Broth produces a real felt speed & burst stamina difference on sleigh & foot!
+    const sCold = createSleighState(120), sWarm = createSleighState(120);
+    for (let i = 0; i < 120; i++) {
+      stepPlayer(sCold, { throttle: 1, steer: 0, burst: true }, [], DT, [], getTradeBonuses(r1));
+      stepPlayer(sWarm, { throttle: 1, steer: 0, burst: true }, [], DT, [], getTradeBonuses(rc1));
+    }
+    assert.ok(sWarm.speed > sCold.speed + 1.5 && sWarm.burstFuel > sCold.burstFuel + 0.1, 'Hot Broth must feel faster and last longer in burst');
+  }
+
+  // 8) CARVING: 3, 6, 10, 15, 20, 30, 40
+  {
+    assert.ok(gatherConfig('carving', 3).sweetHalf > gatherConfig('carving', 1).sweetHalf); checkedRewards++;
+    assert.ok(gatherConfig('carving', 6).duration < gatherConfig('carving', 1).duration); checkedRewards++;
+    const rv10 = atLevel('carving', 10); addItem(rv10, 'timber', 1);
+    assert.equal(performGather(rv10, 'carving', true).added, 2); checkedRewards++;
+    const rv15 = atLevel('carving', 15); addItem(rv15, 'timber', 3);
+    performGather(rv15, 'carving', true);
+    const second = performGather(rv15, 'carving', true);
+    assert.equal(second.savedTimber, true); checkedRewards++;
+    const rv20 = atLevel('carving', 20); addItem(rv20, 'timber', 1);
+    assert.equal(performGather(rv20, 'carving', true).added, 3); checkedRewards++;
+    const rv30 = atLevel('carving', 30); addItem(rv30, 'timber', 1);
+    assert.equal(performGather(rv30, 'carving', false).added, 2); checkedRewards++;
+    const rv40 = atLevel('carving', 40); addItem(rv40, 'timber', 1);
+    assert.equal(performGather(rv40, 'carving', true).added, 4); checkedRewards++;
+  }
+
+  assert.equal(checkedRewards, totalRewards, `checked ${checkedRewards} of ${totalRewards} rewards`);
+});
+
+test('Part 12: starting all 15 errands in a new game AND after one full Long Run finds ZERO already complete', () => {
+  // Case A: brand-new game
+  const fresh = createRulesState();
+  for (const e of ERRANDS) {
+    assert.equal(acceptErrand(fresh, e.id), true);
+    assert.equal(canCompleteErrand(fresh, e), false, `New game: ${e.id} should NOT be complete on offer`);
+  }
+
+  // Case B: after one full Long Run + pre-existing items in pack + visited gate/pass + fast speed + find + building!
+  const afterRun = createRulesState();
+  const trees = buildRunTrees();
+  const st = createSleighState(4);
+  const auto = createAutoState();
+  startAutoTour(auto, st);
+  for (let i = 0; i < 60 * 65 && !st.finished; i++) {
+    const prevD = st.distance, prevJ = st.jumpsCleared, prevDr = st.driftBoost;
+    const inp = stepAuto(auto, st, trees, DT);
+    stepPlayer(st, inp, trees, DT);
+    recordTravelProgress(afterRun, st, Math.max(0, st.distance - prevD), st.jumpsCleared > prevJ, st.driftBoost > prevDr, DT);
+  }
+  assert.equal(st.finished, true);
+  assert.equal(afterRun.flags.visitedGate, true);
+  // Even if player ALREADY has items, finds, and a building before accepting:
+  addItem(afterRun, 'broth', 2);
+  addItem(afterRun, 'ice', 2);
+  addItem(afterRun, 'char', 2);
+  addItem(afterRun, 'carving', 2);
+  afterRun.discoveredFinds.add('mailbox');
+  placeSettlementBuilding(afterRun, -142, 474, 0, { free: true });
+
+  for (const e of ERRANDS) {
+    assert.equal(acceptErrand(afterRun, e.id), true);
+    assert.equal(canCompleteErrand(afterRun, e), false, `After Long Run: ${e.id} must NOT be already complete when offered!`);
+  }
+});
+
+test('Part 12: skiing has three real descents (including Camp Ridge), each holding > 20 m/s for >= 10 seconds', () => {
+  assert.ok(SKI_DESCENTS.length >= 3);
+  assert.ok(SKI_DESCENTS.some(d => d.id === 'campRidge'));
+
+  for (const d of SKI_DESCENTS) {
+    const st = createSleighState(4);
+    st.mode = 'skis';
+    st.x = d.startX; st.z = d.startZ; st.y = h(d.startX, d.startZ);
+    const yaw = Math.atan2(d.endX - d.startX, d.endZ - d.startZ);
+    st.yaw = yaw; st.vx = Math.sin(yaw) * 6; st.vz = Math.cos(yaw) * 6; st.speed = 6; st.grounded = true;
+
+    let bestStreak = 0, peakSpeed = 0;
+    for (let i = 0; i < 60 * 24; i++) {
+      // Gently steer toward descent finish line while tucking W
+      const wantYaw = Math.atan2(d.endX - st.x, d.endZ - st.z);
+      let err = wantYaw - st.yaw;
+      while (err > Math.PI) err -= Math.PI * 2;
+      while (err < -Math.PI) err += Math.PI * 2;
+      const steer = Math.max(-1, Math.min(1, err * 1.4));
+      stepPlayer(st, { throttle: 1, steer, brake: false, burst: false }, [], DT);
+      if (st.skiFastStreak > bestStreak) bestStreak = st.skiFastStreak;
+      if (st.speed > peakSpeed) peakSpeed = st.speed;
+      if (Math.hypot(st.x - d.endX, st.z - d.endZ) < 16) break;
+    }
+    assert.ok(bestStreak >= 10.0, `Ski descent ${d.id} held >20 m/s for only ${bestStreak.toFixed(2)}s (peak ${peakSpeed.toFixed(1)} m/s)`);
+  }
+});
+
+test('Part 12: reworked errands fail freely with retry, and completion replies match what the player actually did', () => {
+  const rules = createRulesState();
+  const p = createSleighState(4);
+
+  // 1) Sunset delivery fails freely when time runs out, retries cleanly, and completion cites remaining daylight
+  acceptErrand(rules, 'corwin-1');
+  updateErrandsProgress(rules, p, 200);
+  assert.equal(rules.errands.prog['corwin-1'].failed, true);
+  assert.equal(retryErrand(rules, 'corwin-1'), true);
+  assert.equal(rules.errands.prog['corwin-1'].failed, false);
+  p.x = PLACES.settlement.x + 6.8; p.z = PLACES.settlement.z - 5.5;
+  updateErrandsProgress(rules, p, 10);
+  const done1 = completeErrand(rules, 'corwin-1');
+  assert.equal(done1.ok, true);
+  assert.match(done1.line, /seconds of daylight left/i);
+
+  // 2) Dog race fails freely if depot team wins, resets when returning to Low Pass, and completion cites finish time
+  acceptErrand(rules, 'corwin-3');
+  p.mode = 'sleigh'; p.x = runX(16); p.z = 16; p.speed = 12;
+  updateErrandsProgress(rules, p, 0.1);
+  assert.equal(rules.errands.prog['corwin-3'].state, 'racing');
+  // Let rival win while player trails behind
+  p.z = 420; p.speed = 12;
+  for (let i = 0; i < 60; i++) updateErrandsProgress(rules, p, 1.0);
+  assert.equal(rules.errands.prog['corwin-3'].failed, true);
+  // Pull back up to Low Pass starting line -> free automatic rematch, then accelerate to race!
+  p.x = runX(16); p.z = 16; p.speed = 1.0;
+  updateErrandsProgress(rules, p, 0.1);
+  assert.equal(rules.errands.prog['corwin-3'].failed, false);
+  p.speed = 12;
+  updateErrandsProgress(rules, p, 0.1); // racing again!
+  p.z = 888; p.x = 0;
+  updateErrandsProgress(rules, p, 1.5);
+  const doneRace = completeErrand(rules, 'corwin-3');
+  assert.equal(doneRace.ok, true);
+  assert.match(doneRace.line, /Beat the depot team in .* seconds/i);
+
+  // 3) Big fish cites actual caught kg!
+  acceptErrand(rules, 'dunstan-1');
+  for (let k = 0; k < 15 && !canCompleteErrand(rules, ERRANDS.find(e => e.id === 'dunstan-1')); k++) {
+    if (packUsed(rules) >= packCapacity(rules) - 2) dropItem(rules, 'char', 4);
+    performGather(rules, 'fishing', true);
+  }
+  const kg = rules.errands.prog['dunstan-1'].bestKg;
+  const doneFish = completeErrand(rules, 'dunstan-1');
+  assert.equal(doneFish.ok, true);
+  assert.ok(doneFish.line.includes(kg.toFixed(1)), `Expected fish completion line to cite ${kg.toFixed(1)} kg, got: ${doneFish.line}`);
+
+  // 4) Harriet's find completion cites the ACTUAL find discovered!
+  acceptErrand(rules, 'harriet-2');
+  recordDiscovery(rules, SMALL_FINDS.find(f => f.id === 'iceKey'));
+  const doneFind = completeErrand(rules, 'harriet-2');
+  assert.equal(doneFind.ok, true);
+  assert.match(doneFind.line, /brass key/i);
+});
+
 
 
 

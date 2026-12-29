@@ -8,7 +8,7 @@ import {
 import { get } from '../../art-direction/js/models.js';
 import { STYLES, MOODS, sky, specks } from '../../art-direction/js/styles.js';
 import {
-  h, normalAt, pathDist, isOnLake, VALLEY, PLACES, BUNKERS, SMALL_FINDS, CLOUD_DECK,
+  h, normalAt, pathDist, isOnLake, runX, VALLEY, PLACES, BUNKERS, SMALL_FINDS, CLOUD_DECK,
   CHUNK_SIZE, buildRunTrees, buildAllLamps, buildRunRocks, buildCampSheds, generateChunk,
 } from './land.js';
 import { PROPOSALS } from './open.js';
@@ -225,8 +225,13 @@ function makeGround(scene, style, isPhone) {
         const [nx0, ny0, nz0, gx, gz] = normalAt(wx, wz, 0.55);
         N[k * 3] = nx0; N[k * 3 + 1] = ny0; N[k * 3 + 2] = nz0;
         if (isOnLake(wx, wz)) {
-          // Kettle Lake ice prints crisp light slate-grey
-          Cc[k * 3] = ICE.r * 0.92; Cc[k * 3 + 1] = ICE.g * 0.92; Cc[k * 3 + 2] = ICE.b * 0.92;
+          // Kettle Lake prints unmistakably as deep dark glacier ice from the path, with crisp bright shore frost!
+          const dLake = Math.hypot((wx - PLACES.kettleLake.x) * 0.85, (wz - PLACES.kettleLake.z) * 1.15);
+          const shoreRim = smooth(44, 52, dLake);
+          const crackRipple = Math.sin(wx * 0.13 + wz * 0.09) * 0.05;
+          Cc[k * 3]     = mix(ICE.r * 0.44 + crackRipple, A.r * 0.96, shoreRim);
+          Cc[k * 3 + 1] = mix(ICE.g * 0.52 + crackRipple, A.g * 0.96, shoreRim);
+          Cc[k * 3 + 2] = mix(ICE.b * 0.58 + crackRipple, A.b * 0.96, shoreRim);
         } else {
           const onPath = 1 - smooth(5.5, 13.5, pathDist(wx, wz));
           const slopeShade = clamp(0.05 + Math.hypot(gx, gz) * 0.5, 0, 0.42) * (1 - onPath);
@@ -399,6 +404,38 @@ function makeLandmarks(scene, style, isPhone) {
   k.add('iron', ring(0.55, 0.06, 14), { p: [fhx, fhy + 0.04, fhz], r: [Math.PI / 2, 0, 0] });
   k.add('black', cyl(0.5, 0.5, 0.04, 14), { p: [fhx, fhy + 0.02, fhz] });
   k.add('wood', tube([[fhx + 0.85, fhy, fhz], [fhx + 0.55, fhy + 0.85, fhz], [fhx + 0.15, fhy + 1.15, fhz]], 0.025, 8, 5));
+
+  // Kettle Lake visual ice sheet (Part 12): crisp flat carved black-slate ice disc with ink coastline,
+  // branching dark pressure cracks, bright diagonal ice-sheen bands, and stacked sawn ice blocks!
+  const lakeCX = PLACES.kettleLake.x, lakeCZ = PLACES.kettleLake.z, lakeY = 18.06;
+  // Flat mirror-smooth frozen lake sheet (layer 0 prints a razor-sharp woodcut shore edge!)
+  k.add('rock', cyl(1, 1, 0.12, 44), { p: [lakeCX, lakeY - 0.04, lakeCZ], s: [58, 1, 43] });
+  const cracks = [
+    [[-46, -14], [-22, -4], [4, 5], [26, -3], [48, -12]],
+    [[-38, 16], [-14, 7], [10, 15], [36, 5]],
+    [[-24, -28], [-4, -9], [12, 16], [22, 30]],
+    [[-6, 5], [-28, 22], [-46, 12]],
+    [[6, 4], [24, 18], [40, 11]],
+    [[-30, -20], [-10, -22], [18, -18], [38, -22]],
+  ];
+  for (const pts of cracks) {
+    k.add('black', tube(pts.map(([ox, oz]) => [lakeCX + ox, lakeY + 0.05, lakeCZ + oz]), 0.24, 14, 4));
+  }
+  // Bold diagonal bare-paper specular glint slashes across the dark flat lake ice (reads unmistakably as ice!)
+  for (const [ox, oz, len, w, ang] of [
+    [-20, -8, 40, 1.35, 0.58], [14, 8, 36, 1.25, 0.58], [-4, 18, 28, 1.05, 0.58], [24, -15, 28, 1.0, 0.58], [-32, 10, 22, 0.9, 0.58],
+  ]) {
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    k.add('paper', tube([
+      [lakeCX + ox - ca * len * 0.5, lakeY + 0.07, lakeCZ + oz - sa * len * 0.5],
+      [lakeCX + ox,                  lakeY + 0.07, lakeCZ + oz],
+      [lakeCX + ox + ca * len * 0.5, lakeY + 0.07, lakeCZ + oz + sa * len * 0.5],
+    ], w, 6, 4), { s: [1, 0.05, 1] });
+  }
+  // Sawn clear ice blocks stacked beside Kettle Lake pier
+  for (let i = 0; i < 4; i++) {
+    k.add('glass', cyl(0.55, 0.58, 0.52, 6), { p: [px + 1.4 + (i % 2) * 1.15, py + 0.26 + Math.floor(i / 2) * 0.52, pz - 2.6], r: [0, i * 0.5, 0] });
+  }
 
   // Tally Woods felled timber stack & chopping stumps (340, 360)
   const wx = PLACES.tallyWoods.x, wz = PLACES.tallyWoods.z, wy = h(wx, wz);
@@ -1501,6 +1538,55 @@ export function createWorld(isPhone) {
   const dogPack = makeDogPack(scene, DAY, lod, 6);
   const ropes = makeRopeRig(scene, DAY, 9);
 
+  // Part 12 visible errand props: (1) Towed whole felled pine tree behind sleigh (corwin-2),
+  // (2) Visible rival depot husky team racing down the Long Run (corwin-3)! Zero red used!
+  const towedPine = (() => {
+    const g = new THREE.Group();
+    const k = new Kit();
+    // 6.2 m felled spruce trunk + tapered crown boughs + taut tow rope back from sleigh crossbar
+    k.add('wood', cyl(0.10, 0.26, 6.2, 8), { p: [0, 0.24, -4.6], r: [Math.PI / 2, 0, 0] });
+    for (let i = 0; i < 4; i++) {
+      const zOff = -3.8 - i * 1.05;
+      const rad = 0.85 - i * 0.14;
+      k.add('pine', new THREE.ConeGeometry(rad, 1.35, 7), { p: [0, 0.36, zOff], r: [-Math.PI / 2, i * 0.6, 0] });
+      k.add('snow', new THREE.ConeGeometry(rad * 0.72, 0.55, 7), { p: [0, 0.54, zOff - 0.15], r: [-Math.PI / 2, 0, 0] });
+    }
+    k.add('black', tube([[0, 0.45, -0.7], [0, 0.34, -1.55]], 0.028, 6, 4));
+    g.add(k.build(DAY, { shadow: false }));
+    g.visible = false;
+    scene.add(g);
+    return g;
+  })();
+
+  const rivalTeam = (() => {
+    const g = new THREE.Group();
+    // Depot sleigh painted in dark slate/wood (zero red!) + driver + 4 rival huskies in tandem
+    const k = new Kit();
+    for (const s of [1, -1]) {
+      k.add('wood', tube([[s * 0.52, 0.08, -1.4], [s * 0.52, 0.08, 1.3], [s * 0.52, 0.42, 1.85]], 0.045, 10, 5));
+      k.add('wood2', tube([[s * 0.48, 0.68, -1.2], [s * 0.48, 0.62, 1.2]], 0.04, 8, 5));
+    }
+    k.add('wood2', ex(arch(0.95, 0.62), 2.2, { bevel: 0.03, n: 6 }), { p: [0, 0.16, 0] });
+    // Rival musher in dark charcoal coat & pale fur trim (no red!)
+    k.add('coat', cyl(0.20, 0.28, 1.05, 8), { p: [0, 0.95, -0.85] });
+    k.add('fur', ball(0.21, 8), { p: [0, 1.56, -0.82] });
+    k.add('black', tube([[0, 0.42, 1.7], [0, 0.48, 6.9]], 0.022, 8, 4));
+    g.add(k.build(DAY, { shadow: false }));
+    // 4 rival dogs in 2 pairs ahead of the depot sleigh
+    const rDogs = [];
+    for (let i = 0; i < 4; i++) {
+      const dm = get('dog', 'lo').build(DAY, { shadow: false });
+      const side = (i % 2 === 0 ? -0.58 : 0.58);
+      const row = Math.floor(i / 2);
+      dm.position.set(side, 0.05, 3.6 + row * 2.1);
+      g.add(dm);
+      rDogs.push(dm);
+    }
+    g.visible = false;
+    scene.add(g);
+    return { group: g, dogs: rDogs };
+  })();
+
   // Static Long Run corridor props + full-valley lamp network + streamed 120 m valley chunks
   const baseTrees = buildRunTrees();
   const baseRocks = buildRunRocks();
@@ -1787,6 +1873,31 @@ export function createWorld(isPhone) {
       if (rules) {
         town.update(t, dt, rules);
         landmarks.updateCampLamps(campLitLamps(rules));
+        // Part 12: Visible towed whole pine behind sleigh (corwin-2)
+        const towP = rules.errands?.prog?.['corwin-2'];
+        const showTow = !!(rules.errands?.active?.includes('corwin-2') && towP?.hitched && !towP?.delivered && player.mode === 'sleigh' && !highAlt);
+        towedPine.visible = showTow;
+        if (showTow) {
+          towedPine.position.set(player.x, player.y, player.z);
+          towedPine.rotation.set(player.pitch * 0.7, player.yaw, player.roll * 0.5, 'YXZ');
+        }
+        // Part 12: Visible rival depot husky team along the Long Run (corwin-3)
+        const raceP = rules.errands?.prog?.['corwin-3'];
+        const showRival = !!(rules.errands?.active?.includes('corwin-3') && raceP && !raceP.won && !highAlt);
+        rivalTeam.group.visible = showRival;
+        if (showRival) {
+          const rz = raceP.rivalZ ?? 14;
+          const rx = raceP.rivalX ?? (runX(rz) + 4.8);
+          const ry = h(rx, rz);
+          const rNextX = runX(rz + 5) + 4.4 * Math.cos((rz + 5) * 0.01);
+          const rYaw = Math.atan2(rNextX - rx, 5);
+          rivalTeam.group.position.set(rx, ry, rz);
+          rivalTeam.group.rotation.set(0, rYaw, 0, 'YXZ');
+          const stride = (raceP.rivalSpeed || 0) > 1 ? Math.sin(t * 15) * 0.14 : 0;
+          for (let i = 0; i < rivalTeam.dogs.length; i++) {
+            rivalTeam.dogs[i].position.y = 0.05 + Math.abs(Math.sin(t * 14 + i * 1.4)) * (stride ? 0.18 : 0);
+          }
+        }
       }
       if (inSantaHall) {
         world.finishUniforms.wake = 0;

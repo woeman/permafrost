@@ -7,6 +7,7 @@ import { get } from '../../art-direction/js/models.js';
 import { h, PLACES } from './land.js';
 import { BUILD_COSTS } from '../content/things.js';
 import { buildCharacter } from './people.js';
+import { getTradeBonuses } from './rules.js';
 import { OPEN } from './open.js';
 
 export const TOWN_CENTER = { x: PLACES.settlement.x, z: PLACES.settlement.z };
@@ -252,7 +253,8 @@ export function createTownVisuals(scene, style, isPhone) {
 
   function moveCursor(dx, dz, fast, dt, rules) {
     if (!cursor.active) return;
-    const spd = fast ? 24 : 13;
+    const bMul = getTradeBonuses(rules).buildCursorMul;
+    const spd = (fast ? 24 : 13) * bMul;
     cursor.rawX += dx * spd * dt;
     cursor.rawZ += dz * spd * dt;
     // Keep cursor gently inside settlement clearing
@@ -276,11 +278,12 @@ export function createTownVisuals(scene, style, isPhone) {
   }
 
   function update(t, dt, rules) {
-    // 1.2 s grow-out-of-the-snow wobble animation (Section 8.2)
+    // 1.2 s grow-out-of-the-snow wobble animation (0.7 s at Building Lv 5: Faster winter raise!)
+    const growDur = getTradeBonuses(rules).buildGrowTime;
     for (const entry of builtEntries) {
-      if (entry.growT < 1.2) {
-        entry.growT = Math.min(1.2, entry.growT + dt);
-        const u = clamp(entry.growT / 1.2, 0, 1);
+      if (entry.growT < growDur) {
+        entry.growT = Math.min(growDur, entry.growT + dt);
+        const u = clamp(entry.growT / growDur, 0, 1);
         const wobble = 1 + 2.1 * Math.pow(u - 1, 3) + 1.1 * Math.pow(u - 1, 2);
         entry.group.scale.setScalar(Math.max(0.01, wobble));
       } else {

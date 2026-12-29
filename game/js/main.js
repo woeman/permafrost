@@ -14,12 +14,12 @@ import { createWorld } from './world.js';
 import { createStrips } from './strips.js';
 import {
   createRulesState, cyclePrintMode, currentPrintMode, cycleTextSize, currentTextSize,
-  advanceClock, revealMap,
+  advanceClock, revealMap, getTradeBonuses,
   performGather, interactNeighbour, executeNeighbourTrade, recordTravelProgress, eatItem, dropItem,
   tradeLevel, addNoticing, packUsed, packCapacity,
   placeSettlementBuilding, nextBuildStep, townLitLamps, campLitLamps, addItem,
-  nextResidentErrand, errandStatus, acceptErrand, declineErrand, canCompleteErrand, completeErrand,
-  interactWorker, noticingLevel,
+  nextResidentErrand, errandStatus, acceptErrand, retryErrand, declineErrand, canCompleteErrand, completeErrand,
+  updateErrandsProgress, recordDiscovery, interactWorker, noticingLevel,
 } from './rules.js';
 import { RESIDENTS } from '../content/residents.js';
 import {
@@ -105,9 +105,11 @@ function finishGather(res) {
     strips.showSpeech('Pack', out.reason, 3.0);
     return;
   }
+  const fishNote = out.fishWeightKg ? ` (${out.fishWeightKg.toFixed(1)} kg)` : '';
+  const saveNote = out.savedTimber ? ' — saved the pine' : '';
   const msg = out.full
     ? `Pack is full (${packUsed(rules)}/${packCapacity(rules)}).`
-    : (res.clean ? `Clean work. +${out.added} ${out.item}.` : `Rough cut. +${out.added} ${out.item}.`);
+    : (res.clean ? `Clean work. +${out.added} ${out.item}${fishNote}${saveNote}.` : `Rough cut. +${out.added} ${out.item}${fishNote}.`);
   strips.showSpeech(res.kind[0].toUpperCase() + res.kind.slice(1), msg, 2.2);
   flushLevelUps();
   persist();
@@ -154,11 +156,18 @@ function interactResident(res) {
       const done = completeErrand(rules, err.id);
       if (done.ok) {
         playLowBell();
-        strips.showSpeech(res.name, err.complete, 5.5);
+        strips.showSpeech(res.name, done.line || err.complete, 5.5);
         flushLevelUps();
         persist();
         return;
       }
+    }
+    const prog = rules.errands.prog?.[err.id];
+    if (prog?.failed) {
+      retryErrand(rules, err.id);
+      persist();
+      strips.showSpeech(res.name, err.failed || err.progress, 5.2);
+      return;
     }
     strips.showSpeech(res.name, err.progress, 4.8);
     return;
@@ -387,11 +396,8 @@ function handleActionKey() {
 
   const curio = strips.findNearbyCurio(player);
   if (curio && player.speed < 9.0) {
-    if (!rules.discoveredFinds.has(curio.id)) {
-      rules.discoveredFinds.add(curio.id);
-      addNoticing(rules, 1);
-      persist();
-    }
+    if (recordDiscovery(rules, curio)) addNoticing(rules, 1);
+    persist();
     strips.showSpeech('Found in the snow', curio.line, 4.5);
     return;
   }
@@ -475,8 +481,9 @@ function bindKeyboard() {
         e.preventDefault();
         const id = strips.selectedPackItem(rules);
         if (id && eatItem(rules, id)) {
+          player.burstFuel = 1.0;
           strips.setPackOpen(false);
-          strips.showSpeech('Hot Broth', 'Warmth settles in your gloves and the dogs perk up.', 2.8);
+          strips.showSpeech('Hot Broth', 'Warmth floods your gloves; the dogs surge with fresh wind.', 3.2);
           persist();
         } else if (id && dropItem(rules, id, 1) > 0) {
           // Non-edible items can always be put down cleanly with E so the pack can never lock you out!
@@ -746,8 +753,9 @@ function bindTouch() {
     if (row) {
       const id = row.dataset.item;
       if (id && eatItem(rules, id)) {
+        player.burstFuel = 1.0;
         strips.setPackOpen(false);
-        strips.showSpeech('Hot Broth', 'Warmth settles in your gloves and the dogs perk up.', 2.8);
+        strips.showSpeech('Hot Broth', 'Warmth floods your gloves; the dogs surge with fresh wind.', 3.2);
         persist();
       } else if (id && dropItem(rules, id, 1) > 0) {
         playStrike(false);
@@ -958,17 +966,25 @@ requestAnimationFrame(tick);
         if (holdFHintTimer > 5.0) { rules.sawHoldFHint = true; persist(); }
       }
 
+      const perks = getTradeBonuses(rules);
       if (launchRes.active) {
         inp = launchRes.autoInput;
-        if (!launchRes.inBreakAir) stepPlayer(player, inp, world.trees, DT, worldObstacles);
+        if (!launchRes.inBreakAir) stepPlayer(player, inp, world.trees, DT, worldObstacles, perks);
       } else {
-        stepPlayer(player, inp, world.trees, DT, worldObstacles);
+        stepPlayer(player, inp, world.trees, DT, worldObstacles, perks);
       }
 
       const dMove = Math.max(0, player.distance - prevDist);
       const justJumped = player.jumpsCleared > prevJumps;
       const justDrifted = player.driftBoost > prevDrift;
       recordTravelProgress(rules, player, dMove, justJumped, justDrifted, DT);
+      const errEvents = updateErrandsProgress(rules, player, DT);
+      for (const ev of errEvents) {
+        if (ev.kind === 'done') playLowBell();
+        else if (ev.kind === 'step') playBark(1.08);
+        strips.showSpeech(ev.title, ev.line, 4.4);
+        persist();
+      }
 
       // Silent Noticing increment when pausing by the camp ridge or wall, or flying behind the Colossus!
       if ((player.mode === 'flying' || player.mode === 'terrace') && !rules.sawStatueBack) {

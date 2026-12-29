@@ -48,6 +48,28 @@ export const PLACES = {
   skyCity:    { id: 'skyCity',    name: 'Above the Clouds',x: 0,         y: 325, z: 620, mapVisible: false },
 };
 
+// Part 12: Three real alpine ski descents (each > 20 m/s for >= 10 s on skis, completely clear of the Long Run!)
+export const SKI_DESCENTS = [
+  {
+    id: 'campRidge', name: 'Camp Ridge Chute',
+    startX: -256, startZ: 630,
+    endX: -432, endZ: 356,
+    peakY: 90.0, endY: 18.0, halfW: 36,
+  },
+  {
+    id: 'westernRim', name: 'Western Rim Bowl',
+    startX: 695, startZ: 155,
+    endX: 392, endZ: 308,
+    peakY: 112.0, endY: 36.0, halfW: 36,
+  },
+  {
+    id: 'kettleBowl', name: 'Kettle Bowl Chute',
+    startX: -535, startZ: 28,
+    endX: -446, endZ: 352,
+    peakY: 92.0, endY: 18.0, halfW: 38,
+  },
+];
+
 export const CLOUD_DECK = {
   bottomY: 105,   // Storm cloud base
   topY:    292,   // Breaking into clear sunlit sky above the clouds (25-40 s climb from ground!)
@@ -224,6 +246,33 @@ export function h(x, z) {
   const dWoods = Math.hypot(x - PLACES.tallyWoods.x, z - PLACES.tallyWoods.z);
   y = mix(y, 36.0, 1 - smooth(18, 64, dWoods));
 
+  // Part 12: Three smooth alpine ski descent chutes (campRidge, westernRim, kettleBowl),
+  // all >= 150 m away from the Long Run so h(runX(z), z) stays 100% identical!
+  for (let i = 0; i < SKI_DESCENTS.length; i++) {
+    const ch = SKI_DESCENTS[i];
+    const vx = ch.endX - ch.startX, vz = ch.endZ - ch.startZ;
+    const len = Math.hypot(vx, vz);
+    const ux = vx / len, uz = vz / len;
+    const dx = x - ch.startX, dz = z - ch.startZ;
+    const s = dx * ux + dz * uz;
+    const lat = Math.abs(dx * (-uz) + dz * ux);
+    if (s < -75 || s > len + 65 || lat > ch.halfW * 2.4) continue;
+    const latEnv = 1 - smooth(ch.halfW * 0.52, ch.halfW * 2.25, lat);
+    const alongEnv = smooth(-65, 8, s) * (1 - smooth(len - 24, len + 52, s));
+    const w = latEnv * alongEnv;
+    if (w <= 0.0005) continue;
+    // Steady ~21% continuous concave chute slope from peakY down to endY (max dh/0.25m < 0.14m!)
+    const u = clamp(s / len, 0, 1);
+    const chuteY = mix(ch.peakY, ch.endY, Math.pow(u, 0.92));
+    // Protect the camp ridge front sightline so campRidge chute sweeps cleanly behind/west of the sheds
+    let guard = 1;
+    if (ch.id === 'campRidge') {
+      const dCampRow = Math.hypot(x - (-220), z - 585);
+      guard = smooth(26, 56, dCampRow);
+    }
+    y = mix(y, chuteY, w * guard);
+  }
+
   return y;
 }
 
@@ -396,30 +445,45 @@ export function generateChunk(cx, cz) {
     return { cx, cz, trees, rocks };
   }
 
-  // Tally Woods gets richer pine groves; rest of valley stays airy with generous bare-paper snowfields
+  // Tally Woods gets a dense, unmistakable northern pine forest; rest of valley stays airy
   const midX = x0 + CHUNK_SIZE * 0.5, midZ = z0 + CHUNK_SIZE * 0.5;
-  const inWoods = Math.hypot(midX - PLACES.tallyWoods.x, midZ - PLACES.tallyWoods.z) < 220;
-  const attempts = inWoods ? 26 : 12;
+  const inWoods = Math.hypot(midX - PLACES.tallyWoods.x, midZ - PLACES.tallyWoods.z) < 235;
+  const attempts = inWoods ? 148 : 12;
 
   for (let k = 0; k < attempts; k++) {
     const seed = cx * 73856093 ^ cz * 19349663 ^ (k * 83492791);
     const tx = x0 + hash(seed, 1) * CHUNK_SIZE;
     const tz = z0 + hash(seed, 2) * CHUNK_SIZE;
     if (tz > VALLEY.wallZ - 32 || tz < VALLEY.zMin + 10) continue;
-    if (pathDist(tx, tz) < 10.5) continue;
+    // Keep chopping clearing around Tally Woods stumps (340, 360) open while surrounding it with dense tall pines
+    const dWoodsCenter = Math.hypot(tx - PLACES.tallyWoods.x, tz - PLACES.tallyWoods.z);
+    if (dWoodsCenter < 12.5) continue;
+    const nearWoodsCore = dWoodsCenter < 155;
+    const minPath = nearWoodsCore ? 7.6 : (inWoods ? 8.4 : 10.5);
+    if (pathDist(tx, tz) < minPath) continue;
     if (nearLandmark(tx, tz)) continue;
+    // Keep the 3 alpine ski descent chutes cleanly gladed so high-speed ski lines stay clear!
+    let inChute = false;
+    for (const ch of SKI_DESCENTS) {
+      const vx = ch.endX - ch.startX, vz = ch.endZ - ch.startZ;
+      const len = Math.hypot(vx, vz);
+      const s = ((tx - ch.startX) * vx + (tz - ch.startZ) * vz) / len;
+      const lat = Math.abs(((tx - ch.startX) * (-vz) + (tz - ch.startZ) * vx) / len);
+      if (s > -15 && s < len + 15 && lat < 18) { inChute = true; break; }
+    }
+    if (inChute) continue;
     // Avoid overlapping Milestone 1's exact Long Run corridor trees
     if (Math.abs(tx - runX(tz)) < 48 && tz >= -20 && tz <= 890) continue;
 
     const grove = fbm(tx * 0.018 + 3.2, tz * 0.018 + 7.1);
     if (!inWoods && grove < 0.47) continue;
-    if (inWoods && grove < 0.30) continue;
+    if (inWoods && !nearWoodsCore && grove < 0.20) continue;
 
-    const s = (inWoods ? 0.95 : 0.78) + hash(seed, 3) * 0.95;
+    const s = (nearWoodsCore ? 1.12 : (inWoods ? 0.98 : 0.78)) + hash(seed, 3) * (nearWoodsCore ? 1.35 : 0.95);
     trees.push({
       x: tx, z: tz, y: h(tx, tz) - 0.25,
       ry: hash(seed, 4) * 6.28,
-      sx: s, sy: s * (1 + hash(seed, 5) * 0.26),
+      sx: s, sy: s * (1 + hash(seed, 5) * 0.30),
       r: 0.72 * s,
     });
   }

@@ -120,6 +120,7 @@ export function createSleighState(startZ = 4) {
     finishTime: null,
     jumpsCleared: 0,
     distance: 0,
+    skiFastStreak: 0,
     t: 0,
     // Parked sleigh location & dog-call homing state when travelling on skis or foot
     sleigh: {
@@ -312,12 +313,14 @@ export function resolveSolidObstacles(st, obstacles, pad) {
 }
 
 // Unified fixed-step dispatcher (keeps stepSleigh export for Milestone 1 tests).
-export function stepPlayer(st, input, trees = [], dt = DT, obstacles = []) {
+// Optional `perks` (from getTradeBonuses) applies earned trade unlocks & Hot Broth warmth;
+// omitted or Level 1 keeps sleigh physics 100% identical to Milestone 1!
+export function stepPlayer(st, input, trees = [], dt = DT, obstacles = [], perks = null) {
   if (st.mode === 'flying') return stepFlying(st, input, dt);
   if (st.mode === 'terrace') return stepTerrace(st, input, dt);
-  if (st.mode === 'sleigh') return stepSleigh(st, input, trees, dt, obstacles);
-  if (st.mode === 'skis') return stepSkis(st, input, trees, dt, obstacles);
-  return stepFoot(st, input, trees, dt, obstacles);
+  if (st.mode === 'sleigh') return stepSleigh(st, input, trees, dt, obstacles, perks);
+  if (st.mode === 'skis') return stepSkis(st, input, trees, dt, obstacles, perks);
+  return stepFoot(st, input, trees, dt, obstacles, perks);
 }
 
 // Launch into reindeer flight (free per OPEN.flyingCost = null).
@@ -517,13 +520,23 @@ export function stepTerrace(st, input, dt = DT) {
 }
 
 // One deterministic fixed-step physics tick for the husky sleigh (dt = 1/60).
-export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
+export function stepSleigh(st, input, trees = [], dt = DT, obstacles = [], perks = null) {
   st.t += dt;
+  st.skiFastStreak = 0;
   const steerIn = clamp(input.steer || 0, -1, 1);
   const throttleIn = clamp(input.throttle || 0, -1, 1);
   const brakeIn = !!input.brake;
   const jumpIn = !!input.jump;
   const burstIn = !!input.burst;
+  const steerMul = perks?.steerRateMul || 1.0;
+  const burstDrainMul = perks?.burstDrainMul || 1.0;
+  const burstRegenMul = perks?.burstRegenMul || 1.0;
+  const driftThreshold = perks?.driftThreshold || 0.42;
+  const driftBonusMul = perks?.driftBonusMul || 1.0;
+  const uphillPullBonus = perks?.uphillPullBonus || 1.0;
+  const warmthBurstAdd = perks?.warmthBurstSpeedAdd || 0;
+  const warmthAccelMul = perks?.warmthBurstAccelMul || 1.0;
+  const towDrag = perks?.towingPine ? 0.055 : 0;
 
   if (st.tipped > 0) {
     st.tipped = Math.max(0, st.tipped - dt);
@@ -583,13 +596,13 @@ export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
   const speedFrac = clamp(st.speed / SLEIGH_CFG.fullSpeed, 0, 1.3);
   const turnAuthority = mix(1.45, 0.92, clamp(speedFrac, 0, 1)) * (st.grounded ? 1 : 0.25);
   const targetLeadOffset = steerIn * SLEIGH_CFG.maxLeadAngle * turnAuthority;
-  const leadRate = steerIn !== 0 ? SLEIGH_CFG.steerRate : 4.2;
+  const leadRate = steerIn !== 0 ? SLEIGH_CFG.steerRate * steerMul : 4.2;
   const curOffset = wrapAngle(st.dogYaw - st.yaw);
   const nextOffset = curOffset + (targetLeadOffset - curOffset) * (1 - Math.exp(-leadRate * 3.0 * dt));
   st.dogYaw = st.yaw + clamp(nextOffset, -SLEIGH_CFG.maxLeadAngle, SLEIGH_CFG.maxLeadAngle);
   st.steerVisual += (steerIn - st.steerVisual) * (1 - Math.exp(-8 * dt));
 
-  const followFactor = st.grounded ? SLEIGH_CFG.ropeFollowRate * clamp(0.35 + st.speed / 12, 0.35, 1.85) : 0.4;
+  const followFactor = st.grounded ? SLEIGH_CFG.ropeFollowRate * steerMul * clamp(0.35 + st.speed / 12, 0.35, 1.85) : 0.4;
   const dYaw = wrapAngle(st.dogYaw - st.yaw) * followFactor * dt;
   st.yaw = wrapAngle(st.yaw + dYaw);
   st.yawRate = dYaw / dt;
@@ -608,9 +621,9 @@ export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
   const wantsBurst = burstIn && st.burstFuel > 0.05 && !brakeIn && throttleIn >= -0.1 && st.grounded;
   st.bursting = wantsBurst;
   if (wantsBurst) {
-    st.burstFuel = Math.max(0, st.burstFuel - dt * 0.38);
+    st.burstFuel = Math.max(0, st.burstFuel - dt * 0.38 * burstDrainMul);
   } else {
-    st.burstFuel = Math.min(1, st.burstFuel + dt * (Math.abs(vLat) > 2.2 ? 0.45 : 0.28));
+    st.burstFuel = Math.min(1, st.burstFuel + dt * (Math.abs(vLat) > 2.2 ? 0.45 : 0.28) * burstRegenMul);
   }
 
   const wasBraking = st.braking;
@@ -623,8 +636,8 @@ export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
     if (st.braking) {
       targetPullSpeed = 0;
     } else if (wantsBurst) {
-      targetPullSpeed = 32.5;
-      pullAccel = SLEIGH_CFG.burstAccel;
+      targetPullSpeed = 32.5 + warmthBurstAdd;
+      pullAccel = SLEIGH_CFG.burstAccel * warmthAccelMul;
     } else if (throttleIn > 0.1) {
       targetPullSpeed = mix(SLEIGH_CFG.cruiseSpeed, SLEIGH_CFG.fullSpeed, throttleIn);
       pullAccel = vFwd < SLEIGH_CFG.cruiseSpeed ? SLEIGH_CFG.accelToCruise : SLEIGH_CFG.pullAccel;
@@ -639,7 +652,9 @@ export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
       st.vz += dz * pull * dt;
     }
 
-    const gravSlope = -SLEIGH_CFG.gravity * slopeFwd;
+    const gravSlope = slopeFwd > 0.02
+      ? (-SLEIGH_CFG.gravity * slopeFwd) / uphillPullBonus
+      : -SLEIGH_CFG.gravity * slopeFwd;
     const glideBonus = slopeFwd < -0.045 ? (-slopeFwd - 0.045) * 18.0 * (wantsBurst ? 1.8 : 1.0) : 0;
     st.vx += fx * (gravSlope + glideBonus) * dt;
     st.vz += fz * (gravSlope + glideBonus) * dt;
@@ -657,8 +672,9 @@ export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
     }
 
     const steepDown = clamp((-slopeFwd - 0.05) / 0.14, 0, 1);
-    const maxCap = wantsBurst ? mix(28.0, SLEIGH_CFG.burstMax, steepDown) : mix(24.0, 29.5, steepDown);
-    const drag = vFwd > maxCap ? 1.35 : 0.011 * Math.abs(vFwd) + 0.095;
+    const topBurst = SLEIGH_CFG.burstMax + warmthBurstAdd;
+    const maxCap = wantsBurst ? mix(28.0 + warmthBurstAdd, topBurst, steepDown) : mix(24.0, 29.5, steepDown);
+    const drag = (vFwd > maxCap ? 1.35 : 0.011 * Math.abs(vFwd) + 0.095) + towDrag;
     vFwd *= Math.exp(-drag * dt);
     if (!st.autoCruise && throttleIn <= 0 && !wantsBurst && Math.abs(slopeFwd) < 0.03 && vFwd < 0.4) {
       vFwd = 0;
@@ -669,9 +685,9 @@ export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
     if (isDrifting) {
       st.driftTime = Math.min(2.5, st.driftTime + dt);
     } else {
-      if (st.driftTime >= 0.42 && vFwd > 12.0 && !brakeIn) {
-        const bonus = Math.min(4.2, 1.8 + st.driftTime * 1.9);
-        vFwd = Math.min(SLEIGH_CFG.burstMax, vFwd + bonus);
+      if (st.driftTime >= driftThreshold && vFwd > 12.0 && !brakeIn) {
+        const bonus = Math.min(4.2 * driftBonusMul, (1.8 + st.driftTime * 1.9) * driftBonusMul);
+        vFwd = Math.min(topBurst, vFwd + bonus);
         st.driftBoost = 0.75;
       }
       st.driftTime = Math.max(0, st.driftTime - dt * 3.0);
@@ -681,7 +697,7 @@ export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
     vLat *= Math.exp(-grip * dt);
     st.lateralSpeed = vLat;
 
-    vFwd = clamp(vFwd, 0, SLEIGH_CFG.burstMax);
+    vFwd = clamp(vFwd, 0, topBurst);
     st.vx = fx * vFwd + rx * vLat;
     st.vz = fz * vFwd + rz * vLat;
   } else {
@@ -829,14 +845,24 @@ export function stepSleigh(st, input, trees = [], dt = DT, obstacles = []) {
   return st;
 }
 
-// Skis (Section 7): 8 to 32 m/s, driven by slope. Carve A/D, tuck W, plough S, jump Space.
+// Skis (Section 7 + Part 12): 8 to 32+ m/s, driven by slope. Carve A/D, tuck W, plough S, jump Space.
 // Slow herringbone step uphill; quiet, nimble, no lantern, no dogs.
-function stepSkis(st, input, trees, dt, obstacles = []) {
+function stepSkis(st, input, trees, dt, obstacles = [], perks = null) {
   st.t += dt;
   const steerIn = clamp(input.steer || 0, -1, 1);
   const throttleIn = clamp(input.throttle || 0, -1, 1);
   const jumpIn = !!(input.jump || input.brake); // Space jumps on skis
   const burstIn = !!input.burst;
+
+  const skiJumpMul = perks?.skiJumpMul || 1.0;
+  const skiTuckGravMul = perks?.skiTuckGravMul || 1.0;
+  const skiMaxSpeed = SKI_CFG.maxSpeed + (perks?.skiMaxSpeedAdd || 0);
+  const skiCarveMul = perks?.skiCarveMul || 1.0;
+  const skiEdgeGrip = perks?.skiEdgeGrip || 6.2;
+  const skiHerringboneMul = perks?.skiHerringboneMul || 1.0;
+  const skiLandingPush = perks?.skiLandingPush || 0;
+  const skiFlatGlideAdd = perks?.skiFlatGlideAdd || 0;
+  const skiDragMul = perks?.skiDragMul || 1.0;
 
   if (st.landingBurst > 0) st.landingBurst = Math.max(0, st.landingBurst - dt);
   if (st.barkTimer > 0) st.barkTimer = Math.max(0, st.barkTimer - dt);
@@ -846,7 +872,7 @@ function stepSkis(st, input, trees, dt, obstacles = []) {
   st.tucking = throttleIn > 0.2 && st.grounded && st.speed > 5.0;
   st.braking = throttleIn < -0.2 && st.grounded && st.speed > 1.5;
 
-  const carveRate = SKI_CFG.carveRate * (st.grounded ? 1.0 : 0.45);
+  const carveRate = SKI_CFG.carveRate * skiCarveMul * (st.grounded ? 1.0 : 0.45);
   st.yaw = wrapAngle(st.yaw + steerIn * carveRate * dt);
 
   const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
@@ -859,19 +885,19 @@ function stepSkis(st, input, trees, dt, obstacles = []) {
 
   if (st.grounded) {
     // Slope gravity drives skiing!
-    const gravAccel = -SKI_CFG.gravity * slopeFwd * (st.tucking ? 1.32 : 1.0);
+    const gravAccel = -SKI_CFG.gravity * slopeFwd * (st.tucking ? 1.32 * skiTuckGravMul : 1.0);
     vFwd += gravAccel * dt;
 
     // Flat pole-push or uphill herringbone step when holding W
     if (throttleIn > 0.1) {
       if (slopeFwd > 0.015) {
-        // Uphill: slow rhythmic herringbone step (~3.6 m/s)
-        const targetUp = SKI_CFG.herringboneSpeed * (burstIn ? 1.25 : 1.0);
-        if (vFwd < targetUp) vFwd = Math.min(targetUp, vFwd + 8.5 * dt);
+        // Uphill: slow rhythmic herringbone step (~3.6 m/s base, quicker at Skiing Lv 15 / Hot Broth!)
+        const targetUp = SKI_CFG.herringboneSpeed * skiHerringboneMul * (burstIn ? 1.25 : 1.0);
+        if (vFwd < targetUp) vFwd = Math.min(targetUp, vFwd + 8.5 * skiHerringboneMul * dt);
         st.herringbone += dt * 7.5;
       } else {
-        // Flat or gentle downhill: pole skate up to minimum glide (~8-10 m/s), then tuck accelerates cleanly
-        const targetFlat = burstIn ? 12.5 : 9.2;
+        // Flat or gentle downhill: pole skate up to minimum glide (~8-10 m/s), faster at Skiing Lv 30 / Hot Broth!
+        const targetFlat = (burstIn ? 12.5 : 9.2) + skiFlatGlideAdd;
         if (vFwd < targetFlat) vFwd += 7.0 * dt;
       }
     }
@@ -881,24 +907,24 @@ function stepSkis(st, input, trees, dt, obstacles = []) {
       vFwd = Math.max(0, vFwd - SKI_CFG.ploughDecel * (-throttleIn) * dt);
     }
 
-    // Low tuck drag vs upright drag
-    const drag = st.tucking ? 0.0055 * vFwd + 0.025 : 0.011 * vFwd + 0.065;
+    // Low tuck drag vs upright drag (lowered at Skiing Lv 40!)
+    const drag = (st.tucking ? 0.0055 * vFwd + 0.025 : 0.011 * vFwd + 0.065) * skiDragMul;
     vFwd *= Math.exp(-drag * dt);
     if (throttleIn <= 0 && slopeFwd >= -0.015 && vFwd < 0.35) vFwd = 0;
 
-    // Crisp ski-edge carve (tighter than the sleigh!)
-    vLat *= Math.exp(-6.2 * dt);
+    // Crisp ski-edge carve (tighter at Skiing Lv 10!)
+    vLat *= Math.exp(-skiEdgeGrip * dt);
     st.lateralSpeed = vLat;
-    vFwd = clamp(vFwd, 0, SKI_CFG.maxSpeed);
+    vFwd = clamp(vFwd, 0, skiMaxSpeed);
 
     st.vx = fx * vFwd + rx * vLat;
     st.vz = fz * vFwd + rz * vLat;
 
-    // Space jumps cleanly on skis
+    // Space jumps cleanly on skis (higher at Skiing Lv 3!)
     if (jumpIn) {
       st.grounded = false;
       st.airTime = 0;
-      st.vy = Math.max(0, st.vx * gx + st.vz * gz) + SKI_CFG.jumpVel;
+      st.vy = Math.max(0, st.vx * gx + st.vz * gz) + SKI_CFG.jumpVel * skiJumpMul;
     }
   } else {
     st.vx *= Math.exp(-0.04 * dt);
@@ -918,6 +944,8 @@ function stepSkis(st, input, trees, dt, obstacles = []) {
 
   st.distance += Math.hypot(st.x - prevX, st.z - prevZ);
   st.speed = Math.hypot(st.vx, st.vz);
+  if (st.speed >= 20.0) st.skiFastStreak = (st.skiFastStreak || 0) + dt;
+  else st.skiFastStreak = 0;
 
   const gy = h(st.x, st.z);
   const [, , , ngx, ngz] = normalAt(st.x, st.z);
@@ -938,7 +966,16 @@ function stepSkis(st, input, trees, dt, obstacles = []) {
     if (st.y <= gy) {
       st.y = gy;
       st.grounded = true;
-      if (st.airTime > 0.2) st.landingBurst = clamp(0.35 + st.airTime * 0.4, 0.35, 0.85);
+      if (st.airTime > 0.16) {
+        st.landingBurst = clamp(0.35 + st.airTime * 0.4, 0.35, 0.85);
+        // Skiing Lv 20: Soft landing glide gives a clean forward glide boost!
+        if (skiLandingPush > 0 && st.speed > 4.0) {
+          const nextSpd = Math.min(skiMaxSpeed, st.speed + skiLandingPush);
+          const sc = nextSpd / st.speed;
+          st.vx *= sc; st.vz *= sc;
+          st.speed = nextSpd;
+        }
+      }
       st.vy = terrainVy;
       st.airTime = 0;
     }
@@ -953,13 +990,15 @@ function stepSkis(st, input, trees, dt, obstacles = []) {
   return st;
 }
 
-// On foot (Section 7): Walk 3.2 m/s, Run 5.2 m/s.
-function stepFoot(st, input, trees, dt, obstacles = []) {
+// On foot (Section 7 + Part 12): Walk 3.2 m/s, Run 5.2 m/s (boosted when warm with Hot Broth!).
+function stepFoot(st, input, trees, dt, obstacles = [], perks = null) {
   st.t += dt;
+  st.skiFastStreak = 0;
   const steerIn = clamp(input.steer || 0, -1, 1);
   const throttleIn = clamp(input.throttle || 0, -1, 1);
   const jumpIn = !!(input.jump || input.brake);
   const runIn = !!input.burst;
+  const footRunMul = perks?.footRunMul || 1.0;
 
   if (st.barkTimer > 0) st.barkTimer = Math.max(0, st.barkTimer - dt);
   if (st.patTimer > 0) st.patTimer = Math.max(0, st.patTimer - dt);
@@ -975,7 +1014,7 @@ function stepFoot(st, input, trees, dt, obstacles = []) {
   st.steerVisual += (steerIn - st.steerVisual) * (1 - Math.exp(-10 * dt));
 
   const fx = Math.sin(st.yaw), fz = Math.cos(st.yaw);
-  const targetSpeed = throttleIn * (runIn ? FOOT_CFG.runSpeed : FOOT_CFG.walkSpeed);
+  const targetSpeed = throttleIn * (runIn ? FOOT_CFG.runSpeed * footRunMul : FOOT_CFG.walkSpeed);
   const curFwd = st.vx * fx + st.vz * fz;
   const nextFwd = curFwd + (targetSpeed - curFwd) * (1 - Math.exp(-14 * dt));
 

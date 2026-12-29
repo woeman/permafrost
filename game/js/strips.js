@@ -8,7 +8,7 @@ import { STATIONS } from '../content/talk.js';
 import {
   MAP_COLS, MAP_ROWS, isExplored,
   tradeLevel, xpForLevel, nextUnlock, packCapacity, packUsed, countItem, nextBuildStep, hasCost,
-  activeErrandTitle, currentPrintMode, currentTextSize,
+  activeErrandTitle, currentPrintMode, currentTextSize, gatherConfig,
 } from './rules.js';
 
 const PAT_LINES = [
@@ -309,12 +309,13 @@ export function createStrips() {
     return list[packIndex]?.id || null;
   }
 
-  // Gathering timing bar (3.2 - 4.0 s rhythm with one clear choice of timing)
+  // Gathering timing bar driven by real trade unlocks in gatherConfig() (sweet spot width & speed!)
   function startGather(kind, lvl = 1) {
     const info = GATHER_PROMPTS[kind] || { title: kind, hint: 'Press E at the mark' };
-    const sweetHalf = clamp(0.11 + (lvl >= 6 ? 0.04 : 0), 0.11, 0.17);
+    const cfg = gatherConfig(kind, lvl);
+    const sweetHalf = cfg.sweetHalf;
     const sweetCenter = kind === 'fishing' ? 0.72 : 0.56;
-    gather = { kind, elapsed: 0, duration: kind === 'fishing' ? 4.2 : 3.4, sweetCenter, sweetHalf, pos: 0 };
+    gather = { kind, elapsed: 0, duration: cfg.duration, sweetCenter, sweetHalf, pos: 0 };
     elGatherTitle.textContent = info.title;
     elGatherHint.textContent = touchMode ? info.hint.replace(/Press E|with E/g, 'Tap Act') : info.hint;
     elGatherSweet.style.left = `${(sweetCenter - sweetHalf) * 100}%`;

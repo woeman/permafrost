@@ -452,16 +452,18 @@ function makeLandmarks(scene, style, isPhone) {
   BUNKERS.forEach((b, i) => place(bunkerMesh, i, [b.x, h(b.x, b.z) - 0.55, b.z], b.ry, 1));
   scene.add(bunkerMesh);
 
-  // The Camp on the ridge (-215, 575): rigid rows of identical round-topped sheds + smoking chimneys
-  // Windows on each shed can be darkened individually via setColorAt as settlement lamps light up!
+  // The Camp on the ridge crest: 15 stepped round-topped sheds + smoking chimneys behind the crest
+  // Windows print on layer 1 so Sobel ink outlines never swallow distant glowing panes at night,
+  // and each shed darkens cleanly via setColorAt as settlement lamps light up!
   const campSheds = buildCampSheds();
   const shedMesh = get('shed', 'lo').build(style, { count: campSheds.length, shadow: false });
-  const litCol = new THREE.Color(1, 1, 1);
-  const darkCol = new THREE.Color(0.05, 0.05, 0.05);
+  const litCol = new THREE.Color(1.4, 1.4, 1.4);
+  const darkCol = new THREE.Color(0.03, 0.03, 0.03);
   let campWindowInst = null;
   shedMesh.children.forEach(m => {
     if (m.name === 'camp') {
       m.material = m.material.clone();
+      m.layers.set(1);
       campWindowInst = m;
     }
   });
@@ -483,11 +485,11 @@ function makeLandmarks(scene, style, isPhone) {
   }
 
   const chimKit = new Kit();
-  const chimneys = [
-    [PLACES.camp.x - 16, PLACES.camp.z + 18],
-    [PLACES.camp.x + 6,  PLACES.camp.z + 24],
-    [PLACES.camp.x + 22, PLACES.camp.z + 8],
-  ];
+  const fx = PLACES.settlement.x, fz = PLACES.settlement.z;
+  const chimneys = [-22, 2, 24].map(t => [
+    fx + (-0.5) * 144 + (-0.8660254) * t,
+    fz + 0.8660254 * 144 + (-0.5) * t,
+  ]);
   for (const [cx, cz] of chimneys) {
     const cy = h(cx, cz);
     chimKit.add('shed', turned([[1.1, 0], [0.82, 5.5], [0.68, 13.5], [0.88, 13.9]], 9), { p: [cx, cy, cz] });

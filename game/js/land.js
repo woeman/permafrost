@@ -205,9 +205,16 @@ export function h(x, z) {
   const dSet = Math.hypot(x - PLACES.settlement.x, z - PLACES.settlement.z);
   y = mix(y, 20.0, 1 - smooth(26, 74, dSet));
 
-  // Rising hill behind the Settlement for the Camp (-215, 575) — clearly visible from the fire!
-  const dCamp = Math.hypot(x - PLACES.camp.x, z - PLACES.camp.z);
-  y = mix(y, 37.5, 1 - smooth(28, 78, dCamp));
+  // Sweeping concave-to-crest ridge behind Your Settlement for the Camp — all 15 sheds stand
+  // clearly on the upper face and crest from the fire, still with no road or marker.
+  // Stays strictly zero near the Long Run (|campT| > 92 m everywhere along runX).
+  const fdx = x - PLACES.settlement.x;
+  const fdz = z - PLACES.settlement.z;
+  const campS = fdx * (-0.5) + fdz * 0.8660254;
+  const campT = fdx * (-0.8660254) + fdz * (-0.5);
+  const slopeBlend = (1 - smooth(44, 92, Math.abs(campT))) * smooth(24, 48, campS) * (1 - smooth(156, 224, campS));
+  const ridgeProfileY = 20.0 + 36.0 * Math.exp(-Math.pow((campS - 144) / 54, 2));
+  y = mix(y, ridgeProfileY, slopeBlend);
 
   // Flat frozen ice basin for Kettle Lake (-440, 360) with a gentle, walkable snow shoreline
   const dLake = Math.hypot((x - PLACES.kettleLake.x) * 0.85, (z - PLACES.kettleLake.z) * 1.15);
@@ -270,8 +277,8 @@ function nearLandmark(x, z) {
   for (const b of BUNKERS) if (Math.hypot(x - b.x, z - b.z) < 17) return true;
   if (Math.hypot(x - PLACES.settlement.x, z - PLACES.settlement.z) < 34) return true;
   if (Math.hypot(x - PLACES.camp.x, z - PLACES.camp.z) < 42) return true;
-  // Clear visual sightline corridor from the settlement fire up to the camp on the hill
-  if (x > -245 && x < -140 && z > 475 && z < 585) return true;
+  // Clear visual sightline corridor from the settlement fire up to the camp on the crest
+  if (x > -275 && x < -135 && z > 475 && z < 635) return true;
   if (Math.hypot(x - PLACES.kettleLake.x, z - PLACES.kettleLake.z) < 62) return true;
   if (z > 835 && Math.abs(x) < 54) return true;
   for (const f of SMALL_FINDS) if (Math.hypot(x - f.x, z - f.z) < 6.5) return true;
@@ -433,18 +440,29 @@ export function generateChunk(cx, cz) {
   return { cx, cz, trees, rocks };
 }
 
-// Camp shed rows on the northeast ridge (rigid, perfectly regular, windows facing down towards the settlement fire!).
+// Camp shed rows perched up on the visible ridge crest overlooking Your Settlement,
+// stepped cleanly across three tiers so every shed's lit windows read from the fire at night!
 export function buildCampSheds() {
   const sheds = [];
-  for (let r = 0; r < 3; r++) {
+  const fx = PLACES.settlement.x, fz = PLACES.settlement.z;
+  const ux = -0.5, uz = 0.8660254;
+  const vx = -0.8660254, vz = -0.5;
+  const rows = [
+    { s: 98,  tOff: -3.2 },
+    { s: 114, tOff:  3.6 },
+    { s: 132, tOff: -1.8 },
+  ];
+  for (let r = 0; r < rows.length; r++) {
+    const { s, tOff } = rows[r];
     for (let c = -2; c <= 2; c++) {
-      const x = PLACES.camp.x + c * 11.5 + r * 3.0;
-      const z = PLACES.camp.z + r * 11.5;
+      const t = c * 14.5 + tOff;
+      const x = fx + ux * s + vx * t;
+      const z = fz + uz * s + vz * t;
       sheds.push({
         id: sheds.length,
-        x, y: h(x, z) + 0.1, z,
-        ry: 2.62, // +Z windows face south-southeast straight down towards Your Settlement (-160, 480)
-        s: 1.05,
+        x, y: h(x, z) - 0.18, z,
+        ry: Math.atan2(fx - x, fz - z), // +Z windows face directly towards the settlement fire
+        s: 1.24,
         lit: true,
       });
     }

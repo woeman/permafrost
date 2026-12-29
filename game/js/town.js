@@ -49,6 +49,10 @@ export function canPlaceBuilding(x, z, model, existing = []) {
   if (dFire < myR + 3.2 || dFire > TOWN_RADIUS) return false;
   // Part 1: Keep a clear east-southeast road corridor out of the settlement toward the Long Run!
   if (dx > 1.5 && Math.abs(dz + dx * 0.33) < 4.2 + myR * 0.75) return false;
+  // Part 11: Keep an uncluttered uphill sightline from the fire to the camp ridge crest (never marked)
+  const campS = dx * (-0.5) + dz * 0.8660254;
+  const campT = dx * (-0.8660254) + dz * (-0.5);
+  if (campS > 1.5 && Math.abs(campT) < 6.8 + myR * 0.9) return false;
   for (const b of existing) {
     const otherR = MODEL_RADIUS[b.model] || 3.0;
     if (Math.hypot(x - b.x, z - b.z) < myR + otherR - 0.3) return false;

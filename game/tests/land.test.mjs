@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { h, runX, PLACES, VALLEY, ROUTES, buildRunTrees, buildRunLamps, buildAllLamps } from '../js/land.js';
+import { h, runX, PLACES, VALLEY, ROUTES, buildRunTrees, buildRunLamps, buildAllLamps, buildCampSheds } from '../js/land.js';
+import { canPlaceBuilding, snapToRingGrid, TOWN_CENTER } from '../js/town.js';
+import { BUILD_COSTS } from '../content/things.js';
 import { createSleighState, stepPlayer, swapMode, callDogs, DT } from '../js/travel.js';
 import { createAutoState, startAutoTour, buildPlaceRoute, stepAuto } from '../js/auto.js';
 import { computeMood, DAY_LENGTH } from '../js/rules.js';
@@ -116,4 +118,76 @@ test('skis, walking on foot, calling dogs, and 16-minute day/night/storm cycle w
     if (computeMood(d * DAY_LENGTH + 420) === 'storm') stormDays++;
   }
   assert.ok(stormDays >= 2 && stormDays <= 5, `expected ~3 storms in 9 days, got ${stormDays}`);
+});
+
+test('Part 11: at least 10 of the 15 camp sheds have clear line of sight from the settlement fire at eye height (before and after building all 9)', () => {
+  const sheds = buildCampSheds();
+  assert.equal(sheds.length, 15);
+  const fx = PLACES.settlement.x, fz = PLACES.settlement.z;
+  const eyeY = h(fx, fz) + 1.6;
+
+  // Build all 9 settlement buildings on valid ring-grid slots to verify LOS holds AFTER building too!
+  const placed = [];
+  const rings = [9.5, 15.5, 22.0, 28.0];
+  for (let idx = 0; idx < BUILD_COSTS.length; idx++) {
+    const def = BUILD_COSTS[idx];
+    let ok = false;
+    for (const r of rings) {
+      const slots = Math.max(8, Math.round((Math.PI * 2 * r) / 6.2));
+      for (let s = 0; s < slots; s++) {
+        const ang = ((s + idx * 3) % slots) * ((Math.PI * 2) / slots);
+        const cand = snapToRingGrid(TOWN_CENTER.x + Math.sin(ang) * r, TOWN_CENTER.z + Math.cos(ang) * r);
+        if (canPlaceBuilding(cand.x, cand.z, def.model, placed)) {
+          placed.push({ x: cand.x, z: cand.z, model: def.model, y: h(cand.x, cand.z) });
+          ok = true;
+          break;
+        }
+      }
+      if (ok) break;
+    }
+    assert.ok(ok, `could not place building #${idx} (${def.name}) around settlement`);
+  }
+  assert.equal(placed.length, 9);
+
+  function countVisible(buildings) {
+    let visible = 0;
+    for (const sh of sheds) {
+      // Front lit windows sit at local (0, 0.72 * s, 1.36 * s) rotated by sh.ry
+      const wx = sh.x + Math.sin(sh.ry) * 1.36 * sh.s;
+      const wz = sh.z + Math.cos(sh.ry) * 1.36 * sh.s;
+      const wy = sh.y + 0.72 * sh.s;
+      const dist = Math.hypot(wx - fx, wz - fz);
+      let blocked = false;
+      const steps = Math.ceil(dist / 1.5);
+      for (let k = 1; k < steps; k++) {
+        const t = k / steps;
+        const px = fx + (wx - fx) * t;
+        const pz = fz + (wz - fz) * t;
+        const rayY = eyeY + (wy - eyeY) * t;
+        // Terrain occlusion check
+        if (h(px, pz) + 0.15 > rayY) { blocked = true; break; }
+        // Lower shed hull occlusion check
+        for (const other of sheds) {
+          if (other.id === sh.id) continue;
+          const od = Math.hypot(px - other.x, pz - other.z);
+          if (od < 2.2 * other.s && other.y + 1.5 * other.s > rayY) { blocked = true; break; }
+        }
+        if (blocked) break;
+        // Placed settlement building occlusion check
+        for (const b of buildings) {
+          const bR = b.model === 'hall' ? 4.6 : b.model === 'belfry' ? 2.4 : b.model === 'lampPost' ? 0.5 : 3.2;
+          const bH = b.model === 'belfry' ? 11.5 : b.model === 'hall' ? 7.5 : b.model === 'lampPost' ? 3.5 : 5.2;
+          if (Math.hypot(px - b.x, pz - b.z) < bR && b.y + bH > rayY) { blocked = true; break; }
+        }
+        if (blocked) break;
+      }
+      if (!blocked) visible++;
+    }
+    return visible;
+  }
+
+  const visBefore = countVisible([]);
+  const visAfter = countVisible(placed);
+  assert.ok(visBefore >= 10, `expected >= 10 sheds visible from fire before building, got ${visBefore}/15`);
+  assert.ok(visAfter >= 10, `expected >= 10 sheds visible from fire after building 9, got ${visAfter}/15`);
 });

@@ -1428,6 +1428,31 @@ window.pf = {
     switchMood(kind, !!opts.instant);
     return kind;
   },
+  placeAt(x, z, yaw = 0, mode = 'foot', camPitch = 0) {
+    world.exitBunker();
+    world.exitSantaHall();
+    player.mode = mode;
+    player.x = x; player.z = z; player.y = h(x, z);
+    player.yaw = yaw; player.dogYaw = yaw;
+    player.vx = 0; player.vy = 0; player.vz = 0; player.speed = 0; player.grounded = true;
+    player.sleigh.x = x + 12; player.sleigh.z = z - 12; player.sleigh.y = h(x + 12, z - 12);
+    world.prewarmAround(x, z);
+    camState.userYaw = 0; camState.userPitch = camPitch; camState.userZoom = 1; camState.initialized = false;
+    return { x, y: player.y, z };
+  },
+  buildSettlement(targetCount = 9) {
+    const supplies = ['timber', 'ice', 'rope', 'char', 'broth', 'carving', 'coal'];
+    for (const s of supplies) rules.pack[s] = Math.max(rules.pack[s] || 0, 50);
+    while (rules.settlement.buildings.length < targetCount) {
+      if (!world.town.openBuildMode(rules)) break;
+      const res = placeSettlementBuilding(rules, world.town.cursor.x, world.town.cursor.z, world.town.cursor.ry);
+      if (!res.ok) break;
+      world.town.addBuiltVisual(res.building, true);
+    }
+    world.town.closeBuildMode();
+    worldObstacles = buildSolidObstacles(rules.settlement.buildings);
+    return { built: rules.settlement.buildings.length, townLamps: townLitLamps(rules), campLamps: campLitLamps(rules) };
+  },
 };
 
 world.precompile(renderer);

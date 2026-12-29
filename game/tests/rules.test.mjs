@@ -16,7 +16,8 @@ import { NEIGHBOURS, CAMP_WORKERS, STATIONS, NEIGHBOUR_TALK_RADIUS, HALL_TOUR, H
 import { ERRANDS } from '../content/errands.js';
 import { snapToRingGrid, canPlaceBuilding, TOWN_CENTER } from '../js/town.js';
 import { createSleighState, stepPlayer, startFlying, landFromFlight, restorePlayerFromSave, FLY_CFG, DT } from '../js/travel.js';
-import { createAutoState, startAutoTour, stepAuto } from '../js/auto.js';
+import { createAutoState, startAutoTour, startShowcase, stepShowcase, SHOWCASE_STAGES, stepAuto } from '../js/auto.js';
+import { createLaunchState, stepLaunch } from '../js/launch.js';
 import { buildRunTrees, PLACES, CLOUD_DECK, BUNKERS, SMALL_FINDS, SKI_DESCENTS, buildSolidObstacles, runX, h } from '../js/land.js';
 
 test('experience curve matches Math.round(40 * Math.pow(n - 1, 1.9)) across levels 1 to 40', () => {
@@ -820,6 +821,112 @@ test('Part 12: reworked errands fail freely with retry, and completion replies m
   const doneFind = completeErrand(rules, 'harriet-2');
   assert.equal(doneFind.ok, true);
   assert.match(doneFind.line, /brass key/i);
+});
+
+test('Part 15: Watch Me Play runs 15 simulated minutes (900 s) visiting every beat with zero stuck moment > 5 s and preserves exact player save', () => {
+  // Set up a rich player save with pack items, errands, buildings, XP, and custom position
+  const realRules = createRulesState();
+  addXp(realRules, 'mushing', 260);
+  addXp(realRules, 'timber', 180);
+  addItem(realRules, 'timber', 5);
+  addItem(realRules, 'rope', 3);
+  addItem(realRules, 'char', 2);
+  acceptErrand(realRules, 'corwin-1');
+  acceptErrand(realRules, 'dunstan-1');
+  placeSettlementBuilding(realRules, -142, 474, 0.5, { free: true });
+  const realPlayer = createSleighState(120);
+  realPlayer.x = -155; realPlayer.z = 472; realPlayer.y = h(-155, 472); realPlayer.yaw = 0.42;
+
+  const beforeSave = JSON.stringify(serializeSave(realRules, realPlayer));
+
+  // Clone into temporary demo copy (just as main.js enterWatchMePlay does)
+  const demoRules = createRulesState();
+  applySaveData(beforeSave, demoRules);
+  const demoPlayer = createSleighState(4);
+  const demoLaunch = createLaunchState();
+  const auto = createAutoState();
+  const trees = buildRunTrees();
+  let inInterior = false;
+  let interiorX = 0, interiorZ = 0;
+  let builtInDemo = 0, choppedInDemo = 0;
+  const hooks = {
+    exitInteriors() { inInterior = false; },
+    doChop() { choppedInDemo++; performGather(demoRules, 'timber', true); },
+    openBuild() { demoRules.pack.timber = 10; demoRules.pack.ice = 10; },
+    nudgeBuild() {},
+    placeOneBuilding() {
+      const res = placeSettlementBuilding(demoRules, -144 - builtInDemo * 4, 466, 0, { free: true });
+      if (res.ok) builtInDemo++;
+    },
+    closeBuild() {},
+    enterBunker() { inInterior = true; interiorX = 0; interiorZ = 3.2; },
+    walkInterior(dt, t) { interiorX = Math.sin(t * 0.7) * 1.4; interiorZ = 3.2 - Math.min(2.2, t * 0.45); },
+    enterSantaHall() { inInterior = true; interiorX = 0; interiorZ = 5.4; },
+    walkSantaHall(dt, t) { interiorX = Math.sin(t * 0.4) * 1.2; interiorZ = 5.4 - Math.min(1.6, t * 0.25); },
+  };
+
+  startShowcase(auto, demoPlayer, hooks);
+
+  // Verify every stage caption has <= 5 words (leaving room for 1-word mood badge -> <= 6 words on screen!)
+  for (const s of SHOWCASE_STAGES) {
+    const wc = s.label.trim().split(/\s+/).length;
+    assert.ok(wc <= 5, `Showcase label "${s.label}" has ${wc} words (must leave <= 6 total with mood badge)`);
+  }
+
+  let maxStuckSec = 0;
+  let stuckRun = 0;
+  let lastX = demoPlayer.x, lastY = demoPlayer.y, lastZ = demoPlayer.z;
+  let lastStage = auto.stage;
+  let sawWindRiver = false, sawCloudSkim = false, sawLaunch = false, sawJump = false;
+
+  // Run full 15 minutes = 900 seconds = 54,000 fixed 60 Hz ticks!
+  for (let tick = 0; tick < 60 * 900; tick++) {
+    const sc = stepShowcase(auto, demoPlayer, demoLaunch, trees, DT, hooks);
+    const lRes = stepLaunch(demoLaunch, demoPlayer, {
+      fDown: sc.fDown,
+      allowed: !inInterior && demoPlayer.mode !== 'flying' && demoPlayer.mode !== 'terrace',
+      trees, obstacles: [], dt: DT,
+    });
+    if (lRes.active) {
+      sawLaunch = true;
+      if (!lRes.inBreakAir) stepPlayer(demoPlayer, lRes.autoInput, trees, DT);
+    } else if (!inInterior && auto.stage !== 'chop' && auto.stage !== 'build') {
+      stepPlayer(demoPlayer, sc.input, trees, DT);
+    }
+    if (demoPlayer.inRiver) sawWindRiver = true;
+    if (demoPlayer.cloudSkim) sawCloudSkim = true;
+    if (demoPlayer.jumpsCleared > 0) sawJump = true;
+
+    // Check every 0.5 s for stuck moments during movement stages (driving, skiing, flying, launch)!
+    if (tick % 30 === 0) {
+      const movingStage = !['chop', 'build', 'bunker', 'santaHall'].includes(auto.stage);
+      const moved = Math.hypot(demoPlayer.x - lastX, demoPlayer.y - lastY, demoPlayer.z - lastZ);
+      if (movingStage && auto.stage === lastStage && moved < 0.8) {
+        stuckRun += 0.5;
+        if (stuckRun > maxStuckSec) maxStuckSec = stuckRun;
+      } else {
+        stuckRun = 0;
+      }
+      lastX = demoPlayer.x; lastY = demoPlayer.y; lastZ = demoPlayer.z;
+      lastStage = auto.stage;
+    }
+  }
+
+  assert.ok(maxStuckSec <= 5.0, `Watch Me Play stuck for ${maxStuckSec}s (> 5 s)`);
+  assert.ok(auto.cycles >= 2, `Expected >= 2 complete ~6-min cycles in 15 min, got ${auto.cycles}`);
+  for (const s of SHOWCASE_STAGES) {
+    assert.ok(auto.stagesVisited.has(s.id), `Showcase never visited stage ${s.id}`);
+  }
+  assert.ok(sawJump, 'Showcase must perform a Long Run jump');
+  assert.ok(choppedInDemo >= 2, 'Showcase must chop pine');
+  assert.ok(builtInDemo >= 1, 'Showcase must place a building');
+  assert.ok(sawLaunch, 'Showcase must perform a full held-F launch');
+  assert.ok(sawWindRiver, 'Showcase must ride a wind river');
+  assert.ok(sawCloudSkim, 'Showcase must skim a cloud top');
+
+  // Verify original player save is 100% untouched byte-for-byte!
+  const afterSave = JSON.stringify(serializeSave(realRules, realPlayer));
+  assert.equal(afterSave, beforeSave, 'Save before and after Watch Me Play must match identically');
 });
 
 

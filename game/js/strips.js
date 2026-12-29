@@ -610,11 +610,17 @@ export function createStrips() {
 
     const fadeOut = auto.active || drivingQuiet > 3.0;
 
-    // Errand strip (<= 6 words)
+    // Errand strip (<= 6 words). During Watch Me Play (auto.active), total visible words stay <= 6 at all times!
     const activeTitle = activeErrandTitle(rules);
     if (auto.active) {
-      elErrand.textContent = 'Watch me play';
-      elErrand.classList.toggle('faded', drivingQuiet > 2.2);
+      elErrand.textContent = auto.label || 'Watch me play';
+      elErrand.classList.remove('faded');
+      // Hide speech, level-up, action, gather & build overlays so strictly <= 6 words ever appear on screen!
+      if (!elSpeech.hidden) hideSpeech();
+      elLevel.hidden = true;
+      elAction.hidden = true;
+      elBuild.hidden = true;
+      elGather.hidden = true;
     } else if (opts.inSantaHall) {
       elErrand.textContent = 'The great hall';
       elErrand.classList.remove('faded');
@@ -649,9 +655,9 @@ export function createStrips() {
 
     elTime.classList.toggle('faded', fadeOut && !opts.insideBunker && !opts.inSantaHall);
 
-    // Build-mode bottom strip (shows current build step & supply costs; no red warnings)
+    // Build-mode bottom strip (shows current build step & supply costs; no red warnings; hidden in Watch Me Play)
     const buildActive = !!opts.buildCursor?.active;
-    if (buildActive) {
+    if (buildActive && !auto.active) {
       const next = nextBuildStep(rules);
       if (next) {
         const parts = Object.entries(next.cost).map(([id, qty]) => {

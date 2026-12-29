@@ -9,7 +9,7 @@ import {
 } from './travel.js';
 import { createCameraState, updateCamera } from './camera.js';
 import { createLaunchState, stepLaunch, resetLaunch, computeLaunchCamera } from './launch.js';
-import { createAutoState, startAutoTour, buildPlaceRoute, stepAuto } from './auto.js';
+import { createAutoState, startAutoTour, startShowcase, stepShowcase, buildPlaceRoute, stepAuto } from './auto.js';
 import { createWorld } from './world.js';
 import { createStrips } from './strips.js';
 import {
@@ -28,7 +28,7 @@ import {
 } from '../content/talk.js';
 import { TOWN_CENTER } from './town.js';
 import { PROPOSALS, OPEN } from './open.js';
-import { loadSave, writeSave } from './save.js';
+import { loadSave, writeSave, serializeSave, applySaveData } from './save.js';
 import {
   unlockAudio, setMuted, updateSoundscape,
   playLowBell, playCityBell, playBreakBell, playBark, playStrike, playHammer, playLandingThud,
@@ -80,7 +80,137 @@ revealMap(rules, player.x, player.z, 205);
 if (rules.currentMood && rules.currentMood !== 'day') world.applyMood(rules.currentMood);
 
 function persist() {
+  // Part 15: Never overwrite the player's real save while Watch Me Play is running on its temporary copy!
+  if (auto.active) return;
   writeSave(rules, player);
+}
+
+let watchSnapshot = null;
+
+function clonePlayerSnapshot(p) {
+  return {
+    mode: p.mode, x: p.x, y: p.y, z: p.z,
+    vx: p.vx, vy: p.vy, vz: p.vz, speed: p.speed,
+    yaw: p.yaw, dogYaw: p.dogYaw, pitch: p.pitch, roll: p.roll,
+    grounded: p.grounded, autoCruise: p.autoCruise,
+    runTime: p.runTime, finished: p.finished, finishTime: p.finishTime,
+    jumpsCleared: p.jumpsCleared, distance: p.distance, burstFuel: p.burstFuel,
+    sleigh: { ...p.sleigh },
+  };
+}
+
+function enterWatchMePlay() {
+  if (auto.active) return;
+  // Snapshot the player's exact save, pack, settlement, errands, and position before starting the demo!
+  watchSnapshot = {
+    rawSave: JSON.stringify(serializeSave(rules, player)),
+    packSnap: { ...rules.pack },
+    playerSnap: clonePlayerSnapshot(player),
+    mood: rules.currentMood,
+    weatherOverride: rules.weatherOverride,
+  };
+  strips.hideSpeech();
+  strips.setMenuOpen(false);
+  strips.setMapOpen(false);
+  strips.setPackOpen(false);
+  startShowcase(auto, player, makeShowcaseHooks());
+  camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
+}
+
+function exitWatchMePlay() {
+  if (!auto.active) return;
+  auto.active = false;
+  auto.showcase = false;
+  auto.targetPlace = null;
+  auto.gatherMode = false;
+  auto.fHold = false;
+  world.exitBunker();
+  world.exitSantaHall();
+  world.town.closeBuildMode();
+  resetLaunch(launch);
+  strips.hideSpeech();
+  if (watchSnapshot) {
+    // Restore exact save state, pack, errands, settlement, weather & player position untouched!
+    const restored = createRulesState();
+    applySaveData(watchSnapshot.rawSave, restored);
+    restored.pack = { ...watchSnapshot.packSnap };
+    restored.currentMood = watchSnapshot.mood;
+    restored.weatherOverride = watchSnapshot.weatherOverride;
+    Object.assign(rules, restored);
+    Object.assign(player, watchSnapshot.playerSnap);
+    player.sleigh = { ...watchSnapshot.playerSnap.sleigh };
+    world.town.resetVisuals(rules);
+    worldObstacles = buildSolidObstacles(rules.settlement.buildings);
+    world.prewarmAround(player.x, player.z);
+    world.applyMood(rules.currentMood);
+    lastFlightZone = player.mode === 'flying' ? (player.y >= CLOUD_DECK.topY ? 'clouds' : 'storm') : 'ground';
+    watchSnapshot = null;
+  }
+  camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
+}
+
+function makeShowcaseHooks() {
+  return {
+    exitInteriors() {
+      world.exitBunker();
+      world.exitSantaHall();
+      world.town.closeBuildMode();
+      camState.initialized = false;
+    },
+    prewarm(x, z) {
+      world.prewarmAround(x, z);
+      camState.initialized = false;
+    },
+    doChop() {
+      performGather(rules, 'timber', true);
+      playStrike(true);
+    },
+    openBuild() {
+      rules.pack.timber = Math.max(rules.pack.timber || 0, 10);
+      rules.pack.ice = Math.max(rules.pack.ice || 0, 10);
+      rules.pack.rope = Math.max(rules.pack.rope || 0, 10);
+      rules.pack.coal = Math.max(rules.pack.coal || 0, 10);
+      world.town.openBuildMode(rules);
+    },
+    nudgeBuild(dt) {
+      if (world.town.cursor.active) world.town.moveCursor(0.45, 0.25, false, dt, rules);
+    },
+    placeOneBuilding() {
+      if (!world.town.cursor.active) world.town.openBuildMode(rules);
+      if (world.town.cursor.active && world.town.cursor.valid) {
+        const res = placeSettlementBuilding(rules, world.town.cursor.x, world.town.cursor.z, world.town.cursor.ry, { free: true });
+        if (res.ok) {
+          world.town.addBuiltVisual(res.building, false);
+          worldObstacles = buildSolidObstacles(rules.settlement.buildings);
+          playStrike(true);
+        }
+      }
+      world.town.closeBuildMode();
+    },
+    closeBuild() {
+      world.town.closeBuildMode();
+    },
+    enterBunker(idx = 0) {
+      const r = RESIDENTS[idx] || RESIDENTS[0];
+      world.enterBunker(r);
+      camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
+    },
+    walkInterior(dt, tStage) {
+      const ip = world.interiorPlayer;
+      ip.x = Math.sin(tStage * 0.7) * 1.4;
+      ip.z = 3.2 - Math.min(2.2, tStage * 0.45);
+    },
+    enterSantaHall() {
+      world.enterSantaHall(true);
+      rules.currentMood = 'day';
+      camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
+    },
+    walkSantaHall(dt, tStage) {
+      const ip = world.interiorPlayer;
+      ip.x = Math.sin(tStage * 0.4) * 1.2;
+      ip.z = 5.4 - Math.min(1.6, tStage * 0.25);
+    },
+  };
 }
 window.addEventListener('pagehide', persist);
 
@@ -451,7 +581,12 @@ function bindKeyboard() {
 
     if (k === 'b' && !strips.isMenuOpen() && !strips.isSettingsOpen() && !strips.isGathering() && !strips.isMapOpen() && !strips.isPackOpen()) {
       e.preventDefault();
-      if (world.inSantaHall) {
+      let showcaseFDown = false;
+      if (auto.active && auto.showcase) {
+        const sc = stepShowcase(auto, player, launch, world.trees, DT, makeShowcaseHooks());
+        inp = sc.input || { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
+        showcaseFDown = !!sc.fDown;
+      } else if (world.inSantaHall) {
         world.exitSantaHall();
         camState.initialized = false;
         strips.hideSpeech();
@@ -530,16 +665,8 @@ function bindKeyboard() {
 
     if (k === 'p') {
       e.preventDefault();
-      if (auto.active) {
-        auto.active = false;
-        auto.targetPlace = null;
-        auto.gatherMode = false;
-      } else {
-        strips.hideSpeech();
-        strips.setMapOpen(false);
-        strips.setPackOpen(false);
-        startAutoTour(auto, player);
-      }
+      if (auto.active) exitWatchMePlay();
+      else enterWatchMePlay();
       return;
     }
     if (k === 'r') {
@@ -556,7 +683,12 @@ function bindKeyboard() {
     }
     if (k === 'c' && !strips.isMapOpen() && !strips.isPackOpen()) {
       e.preventDefault();
-      if (world.inSantaHall) {
+      let showcaseFDown = false;
+      if (auto.active && auto.showcase) {
+        const sc = stepShowcase(auto, player, launch, world.trees, DT, makeShowcaseHooks());
+        inp = sc.input || { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
+        showcaseFDown = !!sc.fDown;
+      } else if (world.inSantaHall) {
         askSantaAboutCamp();
         return;
       }
@@ -645,8 +777,8 @@ function activateMenu(action) {
     strips.hideSpeech();
   } else if (action === 'auto') {
     strips.setMenuOpen(false);
-    if (auto.active) auto.active = false;
-    else startAutoTour(auto, player);
+    if (auto.active) exitWatchMePlay();
+    else enterWatchMePlay();
   } else if (action === 'mood') {
     const order = ['day', 'night', 'storm'];
     const next = order[(order.indexOf(rules.currentMood) + 1) % order.length];
@@ -907,7 +1039,12 @@ requestAnimationFrame(tick);
 
       let inp;
       player.gateOpen = !!rules.gateUnlocked;
-      if (world.inSantaHall) {
+      let showcaseFDown = false;
+      if (auto.active && auto.showcase) {
+        const sc = stepShowcase(auto, player, launch, world.trees, DT, makeShowcaseHooks());
+        inp = sc.input || { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
+        showcaseFDown = !!sc.fDown;
+      } else if (world.inSantaHall) {
         // Nothing in Santa's hall moves faster than Santa's 1.30 m/s walk! Thumb pad ALSO moves cleanly here!
         const mvX = (held.has('d') || held.has('arrowright') ? 1 : 0) - (held.has('a') || held.has('arrowleft') ? 1 : 0) - touch.steer;
         const mvZ = (held.has('s') || held.has('arrowdown') ? 1 : 0) - (held.has('w') || held.has('arrowup') ? 1 : 0) - touch.throttle;
@@ -952,9 +1089,9 @@ requestAnimationFrame(tick);
       }
 
       const launchAllowed = !world.inSantaHall && !world.activeBunker && !world.town.cursor.active
-        && !strips.isGathering() && !auto.active && player.mode !== 'flying' && player.mode !== 'terrace';
+        && !strips.isGathering() && (!auto.active || auto.showcase) && player.mode !== 'flying' && player.mode !== 'terrace';
       const launchRes = stepLaunch(launch, player, {
-        fDown: held.has('f') || touch.holdF,
+        fDown: held.has('f') || touch.holdF || showcaseFDown,
         allowed: launchAllowed,
         steerIn: (held.has('a') || held.has('arrowleft') ? 1 : 0) - (held.has('d') || held.has('arrowright') ? 1 : 0) + touch.steer,
         trees: world.trees,
@@ -983,8 +1120,15 @@ requestAnimationFrame(tick);
       if (launchRes.active) {
         inp = launchRes.autoInput;
         if (!launchRes.inBreakAir) stepPlayer(player, inp, world.trees, DT, worldObstacles, perks);
-      } else {
+      } else if (!world.inSantaHall && !world.activeBunker && !world.town.cursor.active) {
         stepPlayer(player, inp, world.trees, DT, worldObstacles, perks);
+      }
+      if (world.inSantaHall && auto.active && auto.showcase) {
+        const tour = world.santaHall.tour;
+        const beat = HALL_TOUR[tour.step];
+        if (beat && Math.abs(beat.targetX - tour.x) < 0.08 && tour.pauseElapsed >= 5.0 && tour.step < HALL_TOUR.length - 1) {
+          tour.step++; tour.pauseElapsed = 0;
+        }
       }
 
       // If the player walks away from the noticeboard offer, close it silently without comment!
@@ -1217,6 +1361,9 @@ window.pf = {
       finishTime: player.finishTime,
       jumpsCleared: player.jumpsCleared,
       auto: auto.active,
+      autoStage: auto.stage,
+      autoCycles: auto.cycles,
+      autoLabel: auto.label,
       mapOpen: strips.isMapOpen(),
       packOpen: strips.isPackOpen(),
       settingsOpen: strips.isSettingsOpen(),
@@ -1454,6 +1601,9 @@ window.pf = {
     auto.targetPlace = place;
     startAutoTour(auto, player, buildPlaceRoute(near, place));
     return true;
+  },
+  saveJson() {
+    return JSON.stringify(serializeSave(rules, player));
   },
   time(kind, opts = {}) {
     if (kind === 'auto') { rules.weatherOverride = null; return rules.currentMood; }

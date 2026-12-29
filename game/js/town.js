@@ -205,6 +205,17 @@ export function createTownVisuals(scene, style, isPhone) {
     }
   }
 
+  // Part 15: Cleanly rebuild settlement meshes from a restored save snapshot (used when exiting Watch Me Play!)
+  function resetVisuals(rules) {
+    closeBuildMode();
+    for (const entry of builtEntries) root.remove(entry.group);
+    builtEntries.length = 0;
+    chimneySources.length = 0;
+    if (noticeboard) { root.remove(noticeboard); noticeboard = null; }
+    if (handsGroup) { root.remove(handsGroup); handsGroup = null; }
+    syncFromRules(rules);
+  }
+
   function ensureGhost(stepIndex) {
     if (ghostStep === stepIndex && ghost) return;
     if (ghost) { root.remove(ghost); ghost = null; }
@@ -328,6 +339,7 @@ export function createTownVisuals(scene, style, isPhone) {
     builtEntries,
     chimneySources,
     syncFromRules,
+    resetVisuals,
     addBuiltVisual,
     openBuildMode,
     closeBuildMode,

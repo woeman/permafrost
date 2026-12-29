@@ -1620,7 +1620,20 @@ window.pf = {
     player.x = x; player.z = z; player.y = h(x, z);
     player.yaw = yaw; player.dogYaw = yaw;
     player.vx = 0; player.vy = 0; player.vz = 0; player.speed = 0; player.grounded = true;
-    player.sleigh.x = x + 12; player.sleigh.z = z - 12; player.sleigh.y = h(x + 12, z - 12);
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    if (mode === 'sleigh') {
+      player.sleigh.x = x; player.sleigh.z = z; player.sleigh.y = player.y;
+      player.sleigh.yaw = yaw; player.sleigh.dogYaw = yaw;
+    } else {
+      player.sleigh.x = x + 12; player.sleigh.z = z - 12; player.sleigh.y = h(x + 12, z - 12);
+    }
+    for (const d of player.dogs) {
+      const fwd = 3.4 + d.row * 1.75;
+      d.x = player.sleigh.x + fx * fwd + rx * d.side * 0.62;
+      d.z = player.sleigh.z + fz * fwd + rz * d.side * 0.62;
+      d.y = h(d.x, d.z);
+      d.yaw = yaw;
+    }
     world.prewarmAround(x, z);
     camState.userYaw = 0; camState.userPitch = camPitch; camState.userZoom = 1; camState.initialized = false;
     return { x, y: player.y, z };

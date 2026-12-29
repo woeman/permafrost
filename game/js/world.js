@@ -1656,7 +1656,7 @@ export function createWorld(isPhone) {
   const baseRocks = buildRunRocks();
   const allLamps = buildAllLamps();
 
-  const MAX_PINES = isPhone ? 115 : 220;
+  const MAX_PINES = isPhone ? 96 : 220;
   const MAX_LAMPS = isPhone ? 46 : 78;
   const MAX_ROCKS = isPhone ? 28 : 48;
 

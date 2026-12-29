@@ -43,7 +43,7 @@ function makeCrystalShardGeo() {
   return g;
 }
 
-// Tapered sharp diamond cut-line geometry for upward snow wisps, streaming streaks, and carved printer gouges.
+// Tapered sharp diamond cut-line geometry for streaming streaks and carved printer gouges.
 function makeGougeGeo(len = 1.0, wid = 0.09) {
   const sh = new THREE.Shape();
   sh.moveTo(0, -len * 0.5);
@@ -53,6 +53,27 @@ function makeGougeGeo(len = 1.0, wid = 0.09) {
   const n = g.attributes.position.count;
   const col = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) col.set([1, 1, 1], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
+// Beat 1 (THE GATHERING) upward-rising snow motif: sleek rounded paper-white snow drop on TOP with a
+// fine carved tail tapering DOWNWARD toward the snowfield — reads unmistakably as gravity reversing UPWARDS!
+function makeUpSnowFlakeGeo() {
+  const sh = new THREE.Shape();
+  sh.moveTo(0, -0.78); // fine tail tip trailing below
+  sh.quadraticCurveTo(0.022, -0.22, 0.078, 0.22);
+  sh.quadraticCurveTo(0.095, 0.39, 0.0, 0.46); // crisp snow drop crest at top!
+  sh.quadraticCurveTo(-0.095, 0.39, -0.078, 0.22);
+  sh.quadraticCurveTo(-0.022, -0.22, 0, -0.78);
+  const g = new THREE.ShapeGeometry(sh, 6);
+  const n = g.attributes.position.count;
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const y = g.attributes.position.getY(i);
+    const c = y > 0.04 ? 1.0 : 0.62;
+    col.set([c, c, c], i * 3);
+  }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
 }
@@ -245,13 +266,12 @@ export function createLaunchFX(scene, style, isPhone, lod) {
   root.visible = false;
   scene.add(root);
 
-  // 1) Beat 1 (THE GATHERING): Rising delicate slate-and-paper snow streaks lifting UPWARDS off the snow!
-  const upSnowCount = isPhone ? 52 : 84;
+  // 1) Beat 1 (THE GATHERING): Crisp ink-edged snow teardrops lifting UPWARDS off the snowfield!
+  const upSnowCount = isPhone ? 36 : 56;
   const upSnowMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  const upSnowSlateMat = new THREE.MeshBasicMaterial({ color: '#6b6b6b', side: THREE.DoubleSide });
-  const upSnowMesh = new THREE.InstancedMesh(makeGougeGeo(0.75, 0.032), upSnowSlateMat, upSnowCount);
+  const upSnowMesh = new THREE.InstancedMesh(makeUpSnowFlakeGeo(), upSnowMat, upSnowCount);
   upSnowMesh.frustumCulled = false;
-  upSnowMesh.layers.set(1); // Layer 1 prints clean delicate vertical rising slate-blue wisps (zero chunky black blobs!)
+  upSnowMesh.layers.set(0); // Layer 0 gives every lifting snow teardrop a razor-sharp woodcut ink outline!
   root.add(upSnowMesh);
 
   // 2) Beats 2-4 & 6: 8 clean sweeping carved woodblock wind ribbons (1 draw call!)
@@ -367,25 +387,29 @@ export function createLaunchFX(scene, style, isPhone, lod) {
       camera.matrixWorld.extractBasis(camRight, camUp, dirTmp);
       camFwd.copy(dirTmp).negate();
 
-      // ---- BEAT 1 (0.25..1.2 s): UPWARD-RISING SNOW WISPS & FLAKES ----
+      // ---- BEAT 1 (0.25..1.2 s): UPWARD-RISING CARVED WOODBLOCK SNOW FLAKES ----
       const showUpSnow = launch.upSnowAmt > 0.02 && !reducedMotion;
       upSnowMesh.visible = showUpSnow;
       if (showUpSnow) {
-        // First 0.25..0.60 s: snow slows & hangs; 0.60..1.20 s: rises steadily UPWARDS from the snowfield!
-        const riseRate = smooth(0.55, 1.05, tEff) * 4.5;
+        // First 0.25..0.55 s: snow hangs suspended in stillness; 0.55..1.20 s: lifts UPWARDS off the snow!
+        const riseProgress = smooth(0.48, 1.08, tEff);
+        const riseRate = riseProgress * 4.8;
         for (let i = 0; i < upSnowCount; i++) {
-          const ang = hash(i, 11) * TAU;
-          const rad = 1.8 + hash(i, 12) * 15.5;
-          const x = player.x + Math.cos(ang) * rad + fx * (hash(i, 13) * 18 - 2);
-          const z = player.z + Math.sin(ang) * rad + fz * (hash(i, 13) * 18 - 2);
+          // Compose across the whole foreground/midground framing both sides of the crouched team without cluttering faces!
+          const side = (i % 2 === 0 ? 1 : -1);
+          const latDist = 1.65 + Math.pow(hash(i, 12), 0.75) * 14.0;
+          const fwdDist = -2.0 + hash(i, 13) * 20.0;
+          const x = player.x + rx * side * latDist + fx * fwdDist;
+          const z = player.z + rz * side * latDist + fz * fwdDist;
           const groundY = h(x, z);
-          const cycle = (hash(i, 14) * 7.0 + rTime * riseRate) % 7.0;
-          const y = groundY + 0.25 + cycle;
-          const stretch = mix(0.32, 1.85, smooth(0.58, 1.12, tEff));
-          const sc = (0.52 + hash(i, 15) * 0.58) * launch.upSnowAmt;
-          eTmp.set(0, Math.atan2(camera.position.x - x, camera.position.z - z), (hash(i, 17) - 0.5) * 0.05, 'YXZ');
+          const cycle = (hash(i, 14) * 6.8 + rTime * riseRate) % 6.8;
+          const y = groundY + 0.35 + cycle;
+          // Hang round at 0.35 s, stretch into sleek upward lifting teardrops by 0.9 s!
+          const stretchY = mix(0.42, 1.48, riseProgress) * (0.78 + hash(i, 16) * 0.58);
+          const scX = (0.68 + hash(i, 15) * 0.56) * smooth(0.02, 0.28, launch.upSnowAmt);
+          eTmp.set(0, Math.atan2(camera.position.x - x, camera.position.z - z), (hash(i, 17) - 0.5) * 0.06, 'YXZ');
           qTmp.setFromEuler(eTmp);
-          mTmp.compose(pTmp.set(x, y, z), qTmp, sTmp.set(sc, sc * stretch, sc));
+          mTmp.compose(pTmp.set(x, y, z), qTmp, sTmp.set(scX, scX * stretchY, scX));
           upSnowMesh.setMatrixAt(i, mTmp);
         }
         upSnowMesh.instanceMatrix.needsUpdate = true;
@@ -535,6 +559,9 @@ export function createLaunchFX(scene, style, isPhone, lod) {
         windRing.scale.set(ringScale, ringScale, 1);
 
         let lineIdx = 0;
+        let slateCount = 0;
+        let inkCount = 0;
+        let collarCount = 0;
 
         // Transform the 6 dogs in pairs: front (row 2) -> middle (row 1) -> rear (row 0)!
         for (let i = 0; i < 6; i++) {
@@ -543,11 +570,6 @@ export function createLaunchFX(scene, style, isPhone, lod) {
           const k = pairProgress(ch, row);
           const slot = reindeerTeam.deerSlots[i];
           const leapArc = Math.sin(clamp(k * 1.25, 0, 1) * Math.PI) * 1.95;
-
-          // Clear slate/ink pass matrices by default
-          setGroupInst(deerSlate, i, mZero);
-          setGroupInst(deerInk, i, mZero);
-          collarMesh.setMatrixAt(i, mZero);
 
           if (k < 0.10) {
             // Approaching & leaping UP into the Ring of Wind as a husky!
@@ -564,7 +586,7 @@ export function createLaunchFX(scene, style, isPhone, lod) {
             qTmp.setFromEuler(eTmp);
             const colSc = mix(0.62, 1.08, u);
             mTmp.compose(pTmp.set(slot.ox, yBase + mix(0.82, 1.34, u), slot.oz + mix(0.38, 0.66, u)), qTmp, sTmp.set(colSc, colSc, colSc));
-            collarMesh.setMatrixAt(i, mTmp);
+            collarMesh.setMatrixAt(collarCount++, mTmp);
 
             // 11 carved ink gouge lines per animal stretching from husky silhouette to tall antlered silhouette!
             for (let g = 0; g < 11 && lineIdx < printLineCount; g++, lineIdx++) {
@@ -589,7 +611,7 @@ export function createLaunchFX(scene, style, isPhone, lod) {
             eTmp.set(-0.22 * (1 - u), 0, 0, 'YXZ');
             qTmp.setFromEuler(eTmp);
             mTmp.compose(pTmp.set(slot.ox + slipX, leapArc + slipY, slot.oz), qTmp, sOne);
-            setGroupInst(deerSlate, i, mTmp);
+            setGroupInst(deerSlate, slateCount++, mTmp);
             // Keep a few trailing carved ink registration lines around it
             for (let g = 0; g < 4 && lineIdx < printLineCount; g++, lineIdx++) {
               eTmp.set(0, 0, Math.PI / 2, 'YXZ');
@@ -606,12 +628,12 @@ export function createLaunchFX(scene, style, isPhone, lod) {
               eTmp.set(-0.14 * (1 - u), 0, 0, 'YXZ');
               qTmp.setFromEuler(eTmp);
               mTmp.compose(pTmp.set(slot.ox + side * 0.10 * (1 - u), leapArc + 0.05 * (1 - u), slot.oz), qTmp, sOne);
-              setGroupInst(deerSlate, i, mTmp);
+              setGroupInst(deerSlate, slateCount++, mTmp);
             }
             eTmp.set(-0.14 * (1 - u), 0, 0, 'YXZ');
             qTmp.setFromEuler(eTmp);
             mTmp.compose(pTmp.set(slot.ox, leapArc, slot.oz), qTmp, sOne);
-            setGroupInst(deerInk, i, mTmp);
+            setGroupInst(deerInk, inkCount++, mTmp);
           } else {
             // PASS 3 — RED BLOCK: full completed antlered reindeer with vivid crimson collar stamped cleanly!
             hideHuskySlots[i] = true;
@@ -619,6 +641,10 @@ export function createLaunchFX(scene, style, isPhone, lod) {
             deerLeapY[i] = leapArc;
           }
         }
+        // Compact instance counts so zero hidden scale-0 reindeer waste GPU triangles during Beat 5!
+        for (const c of deerSlate.children) c.count = slateCount;
+        for (const c of deerInk.children) c.count = inkCount;
+        collarMesh.count = collarCount;
 
         // SLEIGH TRANSFORMS LAST OF ALL (changeAmt 0.62 -> 1.00) using the EXACT same 3 printer passes!
         const ks = clamp((ch - 0.62) / 0.38, 0, 1);

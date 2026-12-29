@@ -18,7 +18,6 @@ export const PROPOSALS = {
   eightTrades: true,     // [P] Eight trades (levels 1-40) with visible unlocks.
   noticing: true,        // [P] Unmentioned ninth trade: Noticing.
   campLampsDrain: true,  // [P] Each lit lamp in the settlement dims one in the camp on the hill.
-  bunkerTrio: true,      // [P] Corwin Ashby-Thrale, Philippa Voss, and Dunstan Oake.
 };
 
 export const DOG_ROSTER = [

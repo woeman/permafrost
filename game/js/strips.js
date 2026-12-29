@@ -445,16 +445,60 @@ export function createStrips() {
     }
     ctx.setLineDash([]);
 
-    ctx.fillStyle = '#131112';
+    // Part 14: Collision-free map label layout so place names NEVER overlap at any zoom or viewport!
+    const placedBoxes = [
+      // Reserve the ICE WALL heading box at the top of the sheet
+      { x0: w / 2 - 72, y0: wallY - 22, x1: w / 2 + 72, y1: wallY + 4 },
+    ];
+    const visiblePlaces = Object.values(PLACES).filter(p => p.mapVisible && isExplored(rules, p.x, p.z));
+    // Reserve small boxes around every place dot first so text never prints over another landmark dot
+    for (const p of visiblePlaces) {
+      const mx = toMX(p.x), my = toMY(p.z);
+      ctx.fillStyle = '#131112';
+      ctx.beginPath();
+      ctx.arc(mx, my, 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      placedBoxes.push({ x0: mx - 6, y0: my - 6, x1: mx + 6, y1: my + 6 });
+    }
+    const overlapsAny = box => placedBoxes.some(b =>
+      box.x0 < b.x1 && box.x1 > b.x0 && box.y0 < b.y1 && box.y1 > b.y0
+    );
+
     ctx.font = '15px "IM Fell English", Georgia, serif';
     ctx.textAlign = 'center';
-    for (const p of Object.values(PLACES)) {
-      if (!p.mapVisible || !isExplored(rules, p.x, p.z)) continue;
+    for (const p of visiblePlaces) {
       const mx = toMX(p.x), my = toMY(p.z);
-      ctx.beginPath();
-      ctx.arc(mx, my, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillText(p.name, mx, my - 8);
+      const tw = ctx.measureText(p.name).width;
+      const bw = tw + 10, bh = 18;
+      const candidates = [
+        [0, -16], [0, 18], [tw * 0.5 + 11, 4], [-(tw * 0.5 + 11), 4],
+        [tw * 0.35 + 6, -16], [-(tw * 0.35 + 6), -16], [tw * 0.35 + 6, 18], [-(tw * 0.35 + 6), 18],
+        [0, -32], [0, 34], [tw * 0.55 + 14, -14], [-(tw * 0.55 + 14), -14],
+        [tw * 0.55 + 14, 20], [-(tw * 0.55 + 14), 20], [0, -48], [0, 50],
+      ];
+      let chosen = null;
+      for (const [ox, oy] of candidates) {
+        const cx = clamp(mx + ox, 16 + bw * 0.5, w - 16 - bw * 0.5);
+        const cy = clamp(my + oy, 26, hPx - 18);
+        const box = { x0: cx - bw * 0.5, y0: cy - bh * 0.72, x1: cx + bw * 0.5, y1: cy + bh * 0.28 };
+        if (!overlapsAny(box)) { chosen = { cx, cy, box }; break; }
+      }
+      if (!chosen) {
+        const cx = clamp(mx, 16 + bw * 0.5, w - 16 - bw * 0.5);
+        let cy = clamp(my - 16, 26, hPx - 18);
+        let box = { x0: cx - bw * 0.5, y0: cy - bh * 0.72, x1: cx + bw * 0.5, y1: cy + bh * 0.28 };
+        for (let step = 0; step < 12 && overlapsAny(box); step++) {
+          cy = clamp(cy + (step % 2 ? 18 : -18) * Math.ceil((step + 1) / 2), 26, hPx - 18);
+          box = { x0: cx - bw * 0.5, y0: cy - bh * 0.72, x1: cx + bw * 0.5, y1: cy + bh * 0.28 };
+        }
+        chosen = { cx, cy, box };
+      }
+      placedBoxes.push(chosen.box);
+      // Subtle bare-paper backing so dashed trails stay crisp behind printed ink letters
+      ctx.fillStyle = '#f1e7d0';
+      ctx.fillRect(chosen.box.x0 + 1, chosen.box.y0 + 1, bw - 2, bh - 2);
+      ctx.fillStyle = '#131112';
+      ctx.fillText(p.name, chosen.cx, chosen.cy);
     }
 
     if (player.mode !== 'sleigh') {

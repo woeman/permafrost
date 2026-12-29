@@ -295,44 +295,103 @@ function makeWall(scene, style, isPhone) {
     q.moveTo(-r, 0); q.lineTo(-r, hh); q.absarc(0, hh, r, Math.PI, 0, true); q.lineTo(r, 0);
     sh.holes.push(q);
   };
-  k.add('stone', ex(sh => { arch(26, 30)(sh); hollow(sh, 9, 15); }, 9, { bevel: 0.6, n: 12 }), { p: [0, -2, gz] });
-  k.add('gold', ring(9.3, 0.4, 24, Math.PI), { p: [0, 13, gz - 4.8] });
-  k.add('gold', turned([[0, 4.2], [0.8, 4.1], [1.4, 2.8], [1.8, 1], [2.9, 0], [0, 0]], 14), { p: [0, 23.4, gz - 5], s: [1.1, 1.1, 0.5] });
-  k.add('black', ball(0.55, 8), { p: [0, 25.6, gz - 6] });
-  k.add('black', cyl(0.2, 0.55, 1.6, 7), { p: [0, 24.6, gz - 6.1] });
-  // Crimson gate seal banner (documented in red.js)
-  k.add('red', ex(arch(1.8, 3.6), 0.14, { n: 6 }), { p: [0, 20.6, gz - 5.3] });
+  // Deep sculpted ice-and-stone archway with recessed pilasters, chamfered ice ribs, and vault depth (Part 14)
+  k.add('stone', ex(sh => { arch(27.5, 31.5)(sh); hollow(sh, 10.2, 15.8); }, 11, { bevel: 0.75, n: 14 }), { p: [0, -2, gz] });
+  // Carved glacial ice inner reveal ring & faceted flank ribs framing the portal in high relief
+  k.add('ice', ex(sh => { arch(22.4, 27.2)(sh); hollow(sh, 9.4, 15.1); }, 3.8, { bevel: 0.45, n: 14 }), { p: [0, -2, gz - 4.8] });
   for (const sgn of [1, -1]) {
-    k.add('lamp', ball(1, 8), { p: [sgn * 11.6, 16, gz - 5.4] });
-    k.add('iron', turned([[1.3, 0], [0.8, 0.8], [0, 1.6]], 8), { p: [sgn * 11.6, 16.7, gz - 5.4] });
+    k.add('ice', cyl(1.25, 1.85, 22, 7), { p: [sgn * 12.2, 8.8, gz - 5.2], s: [0.85, 1, 0.9] });
+    k.add('iceD', cyl(0.75, 1.2, 17, 6), { p: [sgn * 14.4, 6.4, gz - 4.2] });
+    k.add('stone', cyl(1.9, 2.35, 3.2, 8), { p: [sgn * 12.2, -0.4, gz - 5.2] });
+  }
+  k.add('gold', ring(9.6, 0.48, 24, Math.PI), { p: [0, 13.1, gz - 6.6] });
+  // Upper crowning bell emblem over the arch keystone + crimson gate seal banner (documented in red.js)
+  k.add('gold', turned([[0, 4.2], [0.8, 4.1], [1.4, 2.8], [1.8, 1], [2.9, 0], [0, 0]], 14), { p: [0, 23.8, gz - 6.2], s: [1.1, 1.1, 0.55] });
+  k.add('black', ball(0.55, 8), { p: [0, 26.0, gz - 7.1] });
+  k.add('black', cyl(0.2, 0.55, 1.6, 7), { p: [0, 25.0, gz - 7.2] });
+  k.add('red', ex(arch(1.8, 3.6), 0.16, { n: 6 }), { p: [0, 20.6, gz - 6.5] });
+  for (const sgn of [1, -1]) {
+    k.add('lamp', ball(1.05, 8), { p: [sgn * 11.8, 16.2, gz - 6.7] });
+    k.add('iron', turned([[1.35, 0], [0.85, 0.85], [0, 1.65]], 8), { p: [sgn * 11.8, 16.9, gz - 6.7] });
   }
 
-  // Movable iron & gold gate portcullis (lifts open when the player's name is on the gate list!)
+  // Movable carved-ice & iron gate doors (Part 14): faceted ice panels catching light & shadow for real depth,
+  // forged iron banding, and a monumental central bronze BELL with a crisp recessed KEYHOLE right in front!
   const gateKit = new Kit();
-  gateKit.add('iron', ex(arch(18, 24), 2, { n: 12 }), { p: [0, -2, gz + 2] });
-  for (let i = -3; i < 4; i++) {
-    gateKit.add('gold', cyl(0.22, 0.22, 21, 6), { p: [i * 2.4, 7.6, gz + 0.6], s: [1, 1 - Math.abs(i) * 0.09, 1] });
+  // Carved glacier-ice door vault (pale snow/ice facets catch bright light even against the northern wall!)
+  gateKit.add('snow', ex(arch(18.6, 24.4), 2.8, { bevel: 0.55, n: 14 }), { p: [0, -2, gz - 1.4] });
+  // Angled carved ice crystal ribs (rotated slightly toward the sunlight so alternating faces read bright paper & deep slate!)
+  for (const sx of [-7.4, -4.8, -2.2, 2.2, 4.8, 7.4]) {
+    const hRib = 19.5 - Math.abs(sx) * 0.72;
+    gateKit.add('ice', cyl(0.55, 0.78, hRib, 5), { p: [sx, hRib * 0.42, gz - 2.9], r: [0, 0.48, 0], s: [1.0, 1, 0.65] });
   }
+  // Stepped ice keystone chevron ribs at top of the gate arch
+  for (const sgn of [1, -1]) {
+    gateKit.add('ice', cyl(0.42, 0.58, 8.8, 5), { p: [sgn * 3.8, 17.5, gz - 3.1], r: [0, 0.3, sgn * 0.62] });
+  }
+  gateKit.add('stone', cyl(0.45, 0.45, 21.5, 6), { p: [0, 8.8, gz - 2.7], s: [1.1, 1, 0.6] });
+  // Forged horizontal iron straps & vertical gold gate bars
+  for (const hy of [2.4, 8.2, 14.4]) {
+    gateKit.add('iron', cyl(0.32, 0.32, hy > 13 ? 16.4 : 18.0, 6), { p: [0, hy, gz - 3.3], r: [0, 0, Math.PI / 2], s: [1, 1, 0.5] });
+  }
+  for (let i = -3; i <= 3; i++) {
+    if (i === 0) continue;
+    gateKit.add('gold', cyl(0.20, 0.20, 20.4 - Math.abs(i) * 1.4, 6), { p: [i * 2.4, 8.0, gz - 3.4] });
+  }
+  // Monumental bronze BELL medallion mounted proud on the gate face with unmistakable dark KEYHOLE!
+  gateKit.add('iron', ring(4.4, 0.42, 24), { p: [0, 9.6, gz - 3.6] });
+  gateKit.add('lamp', turned([
+    [0, 5.8], [0.82, 5.65], [1.35, 4.9], [2.1, 3.6], [2.65, 1.9], [3.55, 0.5], [3.9, 0.0], [0, 0.0],
+  ], 18), { p: [0, 6.5, gz - 3.7], s: [1.0, 1.0, 0.48] });
+  gateKit.add('gold', ball(0.68, 10), { p: [0, 6.25, gz - 4.0] }); // bell clapper
+  // Carved black KEYHOLE right in the heart of the bright gate bell (circle head + tapered slot!)
+  gateKit.add('black', cyl(0.84, 0.84, 0.65, 14), { p: [0, 10.1, gz - 5.1], r: [Math.PI / 2, 0, 0] });
+  gateKit.add('black', ex(sh => {
+    sh.moveTo(-0.38, 0); sh.lineTo(0.38, 0); sh.lineTo(0.68, -2.25); sh.lineTo(-0.68, -2.25); sh.closePath();
+  }, 0.65, { n: 4 }), { p: [0, 9.65, gz - 5.1] });
   const portcullis = gateKit.build(style, { shadow: false });
   G.add(portcullis);
 
+  // Part 14: Small, quiet tally marks in FIVES carved right into the sunlit ice wall face —
+  // clearly readable by day from the end of the Long Run (flanking the gate & stretching outward), never pointed out!
+  const nearTallies = [
+    [-34, 15.5], [-23, 18.0], [-29, 10.5],
+    [23, 17.5],  [34, 14.5],  [28, 10.0],
+    [-46, 20.5], [46, 21.0],
+  ];
+  nearTallies.forEach(([x, y], n) => {
+    for (let i = 0; i < 4; i++) {
+      const sx = x + i * 1.15;
+      const sz = f(sx, y) - 0.85;
+      k.add('black', new THREE.CapsuleGeometry(0.18, 3.6 + hash(i, n) * 0.5, 2, 5), {
+        p: [sx, y + (hash(n, i) - 0.5) * 0.3, sz],
+        r: [0, 0, (hash(i, n + 7) - 0.5) * 0.1],
+      });
+    }
+    // The fifth diagonal stroke crossing all four verticals cleanly!
+    const midX = x + 1.72;
+    k.add('black', new THREE.CapsuleGeometry(0.20, 4.9, 2, 5), {
+      p: [midX, y, f(midX, y) - 1.15],
+      r: [0, 0, 1.02],
+    });
+  });
+
   const tallies = [
-    [-340, 26], [-260, 29], [-200, 25], [-145, 31], [-98, 24], [-54, 26],
-    [48, 25], [96, 30], [148, 24], [204, 28], [262, 25], [340, 27],
+    [-340, 26], [-260, 29], [-200, 25], [-145, 31], [-98, 24], [-64, 24],
+    [64, 24], [96, 30], [148, 24], [204, 28], [262, 25], [340, 27],
   ];
   tallies.forEach(([x, y], n) => {
     for (let i = 0; i < 4; i++) {
-      k.add('iceD', new THREE.CapsuleGeometry(0.45, 11.5 + hash(i, n) * 2.2, 2, 5), {
-        p: [x + i * 2.9, y + hash(n, i), f(x + i * 2.9, y)],
-        r: [0, 0, (hash(i, n + 5) - 0.5) * 0.14],
+      k.add('black', new THREE.CapsuleGeometry(0.36, 9.5 + hash(i, n) * 1.8, 2, 5), {
+        p: [x + i * 2.4, y + hash(n, i), f(x + i * 2.4, y) - 0.8],
+        r: [0, 0, (hash(i, n + 5) - 0.5) * 0.12],
       });
     }
-    if (n % 3) {
-      k.add('iceD', new THREE.CapsuleGeometry(0.45, 15.2, 2, 5), {
-        p: [x + 4.2, y, f(x + 4.3, y) - 0.6],
-        r: [0, 0, 1.02],
-      });
-    }
+    // Every group on the wall is a five!
+    k.add('black', new THREE.CapsuleGeometry(0.38, 12.8, 2, 5), {
+      p: [x + 3.6, y, f(x + 3.6, y) - 1.2],
+      r: [0, 0, 1.02],
+    });
   });
 
   const T = get('tower', 'lo');
@@ -1277,12 +1336,13 @@ function createSantaHall(style, isPhone) {
   }
   scene.add(ghost);
 
-  // Outside the window: rolling snow, rigid rows of dark camp sheds, smoking chimneys, slow line of workers, distant ICE WALL!
-  const outH = (x, z) => -2.2 + smooth(-34, -150, z) * 9 + smooth(-150, -240, z) * 14 + smooth(40, 110, Math.abs(x)) * 8
+  // Outside the window (Part 14): wide continuous snowfield (760 m), full camp rows, and 780 m ICE WALL
+  // so NO striped sky edge ever shows past the glass even while walking past the closed side door at x = -9.8!
+  const outH = (x, z) => -2.2 + smooth(-34, -150, z) * 9 + smooth(-150, -240, z) * 14 + smooth(90, 280, Math.abs(x)) * 8
     + Math.sin(x * 0.04) * Math.cos(z * 0.04) * 1.4;
   {
-    const nx = lo ? 36 : 64, nz = lo ? 26 : 44;
-    const g = new THREE.PlaneGeometry(240, 250, nx, nz);
+    const nx = lo ? 48 : 80, nz = lo ? 26 : 44;
+    const g = new THREE.PlaneGeometry(760, 280, nx, nz);
     g.rotateX(-Math.PI / 2);
     const p = g.attributes.position;
     const cc = new Float32Array(p.count * 3);
@@ -1301,11 +1361,11 @@ function createSantaHall(style, isPhone) {
   }
   {
     const camp = new Kit();
-    for (let r = 0; r < 6; r++) for (let c = -3; c < 4; c++) {
-      if ((r + c) % 5 === 4) continue;
-      const x = c * 13.5 + (r % 2) * 5, z = -44 - r * 17;
-      camp.use(get('shed', 'lo'), { p: [x, outH(x, z), z], r: [0, 0.04 * c, 0], s: 1.05 });
-      if ((r * 3 + c) % 4 === 0) {
+    for (let r = 0; r < 6; r++) for (let c = -7; c <= 7; c++) {
+      if ((r + c + 12) % 5 === 4) continue;
+      const x = c * 15.5 + (r % 2) * 5, z = -44 - r * 17;
+      camp.use(get('shed', 'lo'), { p: [x, outH(x, z), z], r: [0, 0.03 * c, 0], s: 1.05 });
+      if ((r * 3 + c + 20) % 4 === 0) {
         camp.add('shed', turned([[1.3, 0], [0.95, 6], [0.8, 15], [1.0, 15.4]], 9), { p: [x + 7, outH(x, z), z - 5] });
         camp.add('furnace', cyl(0.75, 0.75, 0.3, 8), { p: [x + 7, outH(x, z) + 15.4, z - 5] });
       }
@@ -1314,30 +1374,34 @@ function createSantaHall(style, isPhone) {
   }
 
   // Slow line of trudging workers visible directly through the window panes (speed = 0.52 m/s < 1.30 m/s!)
-  const NW = lo ? 24 : 38;
+  const NW = lo ? 26 : 44;
   const men = get('worker', 'lo').build(style, { count: NW, shadow: false });
   men.children.forEach(m => { m.castShadow = false; });
   scene.add(men);
 
-  // Distant ICE WALL skyline visible through the upper arch of the window
+  // Distant ICE WALL skyline extended to 780 m across both flanks so no panel edge ever peeks through glass!
   {
     const wk = new Kit();
-    const wallSpan = 260;
-    const wg = new THREE.PlaneGeometry(wallSpan, 56, lo ? 32 : 56, 4);
+    const wallSpan = 780;
+    const wg = new THREE.PlaneGeometry(wallSpan, 76, lo ? 44 : 84, 4);
     const wp = wg.attributes.position;
     const wc = new Float32Array(wp.count * 3);
     const ic = style.colour('ice'), icD = style.colour('iceD');
     for (let i = 0; i < wp.count; i++) {
-      const wx = wp.getX(i), wy = wp.getY(i) + 24;
+      const wx = wp.getX(i), wy = wp.getY(i) + 32;
       const topBump = Math.sin(wx * 0.07) * 5 + Math.cos(wx * 0.19) * 2.5;
-      wp.setXYZ(i, wx, wy > 46 ? wy + topBump : wy, -195);
-      const q = clamp((wy / 56) * 0.7 + 0.15);
+      const curveZ = -195 + Math.min(40, (wx * wx) * 0.00025);
+      wp.setXYZ(i, wx, wy > 54 ? wy + topBump : wy, curveZ);
+      const q = clamp((wy / 76) * 0.7 + 0.15);
       wc[i * 3] = mix(icD.r, ic.r, q); wc[i * 3 + 1] = mix(icD.g, ic.g, q); wc[i * 3 + 2] = mix(icD.b, ic.b, q);
     }
     wg.setAttribute('color', new THREE.BufferAttribute(wc, 3));
     wg.computeVertexNormals();
     scene.add(new THREE.Mesh(wg, style.material('ice')));
-    for (const tx of [-85, -36, 36, 85]) wk.use(get('tower', 'lo'), { p: [tx, 46, -192], s: 1.9 });
+    for (const tx of [-280, -190, -110, -45, 45, 110, 190, 280]) {
+      const tz = -192 + Math.min(40, (tx * tx) * 0.00025);
+      wk.use(get('tower', 'lo'), { p: [tx, 54, tz], s: 1.9 });
+    }
     scene.add(wk.build(style, { shadow: false }));
   }
 
@@ -1397,8 +1461,8 @@ function createSantaHall(style, isPhone) {
     ghost.position.set(clamp(tour.x - 1.02, -1.15, 1.15), 0.44, Z - 0.52);
     ghost.rotation.y = 0.14 + Math.sin(t * 0.12) * 0.03;
 
-    // Marching workers outside window: span = 96 m, speed = 0.52 m/s (<< 1.30 m/s!)
-    const span = 96;
+    // Marching workers outside window: wide 180 m span so line stays unbroken even at oblique side-door views!
+    const span = 180;
     const rate = HALL_SPEEDS.workerMarch / span;
     for (let i = 0; i < NW; i++) {
       const u = (i / NW + t * rate) % 1;
@@ -1711,13 +1775,41 @@ export function createWorld(isPhone) {
     world.nearLamps = nearLamps;
   }
 
-  // Layer 1 particles: snow spray, wind flakes, settlement/camp smoke, husky frost breath (Surprise #2), snow tracks (Surprise #1)
+  // Layer 1 particles: snow spray, wind flakes, husky frost breath (Surprise #2), snow tracks (Surprise #1)
+  // Part 14: Night/day chimney smoke uses ONE solid sculpted carved woodblock plume per source (as in settlement-night.jpg),
+  // NEVER blurry round dots!
   const spray = specks(isPhone ? 120 : 220, DAY.colour('snow').clone());
   const wind = specks(isPhone ? 60 : 110, DAY.colour('snow').clone());
-  const smoke = specks(isPhone ? 55 : 90, DAY.colour('cloud').clone().multiplyScalar(0.9));
   const breath = specks(18, DAY.colour('snow').clone());
   const tracks = makeSnowTracks(scene, DAY, isPhone ? 36 : 56);
-  scene.add(spray, wind, smoke, breath);
+  scene.add(spray, wind, breath);
+
+  // Sculpted solid carved chimney plumes (1 instanced draw call, clean billowing teardrop silhouette leaning downwind!)
+  const MAX_PLUMES = 12;
+  const plumeGeo = turned([
+    [0.01, 0.00], [0.16, 0.06], [0.22, 0.18], [0.38, 0.34],
+    [0.58, 0.50], [0.76, 0.66], [0.80, 0.78], [0.68, 0.89],
+    [0.42, 0.96], [0.01, 1.00],
+  ], isPhone ? 10 : 14);
+  {
+    // Carve an organic billowing S-curve downwind bend directly into the sculpted plume geometry!
+    const pos = plumeGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x0 = pos.getX(i), y0 = pos.getY(i), z0 = pos.getZ(i);
+      const wave = Math.sin(y0 * Math.PI * 2.2) * 0.11 * y0;
+      const swell = 1.0 + 0.14 * Math.sin(y0 * Math.PI * 4.0) * smooth(0.18, 0.85, y0);
+      pos.setXYZ(i, x0 * swell + wave, y0, z0 * swell + Math.pow(y0, 1.55) * 0.62);
+    }
+    plumeGeo.computeVertexNormals();
+  }
+  const plumeMat = new THREE.MeshBasicMaterial({ color: '#f4eedf', fog: true });
+  const plumeInst = new THREE.InstancedMesh(plumeGeo, plumeMat, MAX_PLUMES);
+  plumeInst.layers.set(1); // Crisp solid carved paper-white silhouette without heavy Sobel blotches!
+  plumeInst.frustumCulled = false;
+  plumeInst.count = 0;
+  scene.add(plumeInst);
+  const plumeM = new THREE.Matrix4(), plumeQ = new THREE.Quaternion(), plumeE = new THREE.Euler(0, 0, 0, 'YXZ');
+  const plumeP = V(), plumeS = V();
 
   // Active mood state (strictly Day, Night, or Storm — never a mixture!)
   let currentMood = 'day';
@@ -2183,26 +2275,29 @@ export function createWorld(isPhone) {
         ];
       });
 
-      // Rising smoke beacon from Your Settlement fire & chimneys + Camp chimneys obeying global windAt()!
+      // Part 14: One solid carved woodblock teardrop plume per chimney obeying global windAt() (matching settlement-night.jpg)!
       const smokeSources = [
-        { x: PLACES.settlement.x, y: h(PLACES.settlement.x, PLACES.settlement.z) + 1.2, z: PLACES.settlement.z, rise: 38, size: 2.2 },
-        ...town.chimneySources,
-        ...landmarks.chimneys.map(([cx, cz]) => ({ x: cx, y: h(cx, cz) + 14.0, z: cz, rise: 32, size: 3.4 })),
+        ...town.chimneySources.map(s => ({ x: s.x, y: s.y - 0.1, z: s.z, rise: 7.4, width: 1.55 })),
+        ...landmarks.chimneys.map(([cx, cz]) => ({ x: cx, y: h(cx, cz) + 13.7, z: cz, rise: 11.2, width: 2.1 })),
       ];
-      const wSmLen = Math.hypot(wPines.vx, wPines.vz) || 1;
-      const smDx = wPines.vx / wSmLen, smDz = wPines.vz / wSmLen;
-      smoke.fill(i => {
-        const a = (t * 0.055 + hash(i, 1)) % 1;
-        const src = smokeSources[i % smokeSources.length];
-        const drift = a * (10 + wPines.speed * 0.9);
-        return [
-          src.x + smDx * drift + Math.sin(i + t * 0.4) * a * 2.0,
-          src.y + a * src.rise,
-          src.z + smDz * drift + (hash(i, 2) - 0.5) * a * 2.5,
-          0.6 + a * src.size,
-          0.45 * (1 - a) * smooth(0, 0.1, a),
-        ];
-      });
+      const windYaw = Math.atan2(wPines.vx, wPines.vz);
+      const lean = clamp(0.18 + wPines.speed * 0.025, 0.16, 0.55);
+      const pCount = Math.min(MAX_PLUMES, smokeSources.length);
+      plumeInst.count = highAlt ? 0 : pCount;
+      if (!highAlt) {
+        for (let i = 0; i < pCount; i++) {
+          const src = smokeSources[i];
+          const sway = reducedMotion ? 0 : Math.sin(t * 0.85 + i * 1.9) * 0.06;
+          const pulse = reducedMotion ? 1.0 : (1.0 + Math.sin(t * 1.1 + i * 2.3) * 0.045);
+          plumeP.set(src.x, src.y, src.z);
+          plumeE.set(lean * 0.45 + sway * 0.5, windYaw + sway, 0, 'YXZ');
+          plumeQ.setFromEuler(plumeE);
+          plumeS.set(src.width * pulse, src.rise * pulse, src.width * (1.0 + lean * 0.45));
+          plumeM.compose(plumeP, plumeQ, plumeS);
+          plumeInst.setMatrixAt(i, plumeM);
+        }
+        plumeInst.instanceMatrix.needsUpdate = true;
+      }
     },
   };
 

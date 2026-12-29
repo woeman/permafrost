@@ -6,6 +6,7 @@ import { THREE, TAU, Kit, place, clamp, ball, cyl, tube, ex, arch } from '../../
 import { get } from '../../art-direction/js/models.js';
 import { h, PLACES } from './land.js';
 import { BUILD_COSTS } from '../content/things.js';
+import { buildCharacter } from './people.js';
 import { OPEN } from './open.js';
 
 export const TOWN_CENTER = { x: PLACES.settlement.x, z: PLACES.settlement.z };
@@ -176,8 +177,12 @@ export function createTownVisuals(scene, style, isPhone) {
       root.add(noticeboard);
 
       handsGroup = new THREE.Group();
-      for (const [hx, hz, hry] of [[TOWN_CENTER.x + 2.6, TOWN_CENTER.z - 2.4, -2.3], [TOWN_CENTER.x - 2.4, TOWN_CENTER.z - 2.8, 2.2]]) {
-        const w = get('worker', 'lo').build(style);
+      const handSpecs = [
+        ['handA', TOWN_CENTER.x + 2.6, TOWN_CENTER.z - 2.4, -2.3],
+        ['handB', TOWN_CENTER.x - 2.4, TOWN_CENTER.z - 2.8, 2.2],
+      ];
+      for (const [hid, hx, hz, hry] of handSpecs) {
+        const w = buildCharacter(hid, style, 'lo');
         w.position.set(hx, h(hx, hz), hz);
         w.rotation.y = hry;
         handsGroup.add(w);

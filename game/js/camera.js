@@ -256,22 +256,29 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
   }
 
   // Inside a round bunker salon: I J K L & U O freely look and stay put!
+  // When the resident speaks (Part 9), smoothly frame their lit bare-paper face (>= 1/6 screen height)!
   if (opts.insideBunker) {
     const ip = opts.interiorPlayer || { x: 0, z: 3.6 };
-    const dist = (asp < 0.85 ? 6.4 : 5.3) * camState.userZoom;
-    const yaw = wrapAngle(camState.userYaw);
-    const pitch = clamp(0.08 + camState.userPitch, -0.38, 0.72);
-    const lookX = 0.15, lookY = 1.48 + Math.max(0, -pitch - 0.05) * dist * 0.55, lookZ = -1.6;
+    const talking = !!opts.bunkerSpeaking;
+    const headY = opts.bunkerHeadY || 1.66;
+    const baseDist = talking ? (asp < 0.85 ? 1.85 : 1.52) : (asp < 0.85 ? 6.4 : 5.3);
+    const dist = baseDist * camState.userZoom;
+    const yaw = wrapAngle((talking ? 0.34 : 0) + camState.userYaw);
+    const pitch = clamp((talking ? 0.01 : 0.08) + camState.userPitch, -0.38, 0.72);
+    const lookX = talking ? 0.35 : 0.15;
+    const lookY = (talking ? headY - 0.03 : 1.48) + Math.max(0, -pitch - 0.05) * dist * 0.55;
+    const lookZ = talking ? -1.95 : -1.6;
     const cp = Math.cos(pitch);
-    let cx = lookX + Math.sin(yaw) * cp * dist + ip.x * 0.25;
-    let cz = lookZ + Math.cos(yaw) * cp * dist + (ip.z - 3.6) * 0.25;
-    const cy = clamp(lookY + Math.sin(pitch) * dist + 0.15, 0.5, 4.1);
+    let cx = lookX + Math.sin(yaw) * cp * dist + (talking ? 0 : ip.x * 0.25);
+    let cz = lookZ + Math.cos(yaw) * cp * dist + (talking ? 0 : (ip.z - 3.6) * 0.25);
+    const cy = clamp(lookY + Math.sin(pitch) * dist + (talking ? 0.02 : 0.15), 0.5, 4.1);
     const r = Math.hypot(cx, cz);
     if (r > 5.0) { cx = (cx / r) * 5.0; cz = (cz / r) * 5.0; }
     const farAway = !camState.initialized || Math.hypot(cam.position.x - cx, cam.position.z - cz) > 12;
     const k = farAway ? 1.0 : (1 - Math.exp(-9.0 * dt));
     camState.initialized = true;
-    cam.fov = farAway ? 44 : cam.fov + (44 - cam.fov) * k;
+    const targetFov = talking ? 34 : 44;
+    cam.fov = farAway ? targetFov : cam.fov + (targetFov - cam.fov) * k;
     cam.position.set(
       cam.position.x + (cx - cam.position.x) * k,
       cam.position.y + (cy - cam.position.y) * k,
@@ -309,28 +316,31 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
     return;
   }
 
-  // Conversation camera: frames the speaker cleanly from their sunlit side, AND layers userYaw/userPitch/userZoom on top!
+  // Conversation camera (Part 9): goes to the sunlit side of the speaker's face (bare paper >= 1/6 screen height),
+  // with no player/sleigh in front, AND layers player's I J K L & U O on top!
   if (opts.speaker) {
     const sp = opts.speaker;
-    const sy = h(sp.x, sp.z) + 1.44;
-    const baseYaw = Math.atan2(-0.85, 0.35); // sunlit -X/+Z side of the speaker's face (Part 9 ready!)
+    const sy = h(sp.x, sp.z) + (sp.headY || 1.62);
+    const baseYaw = Math.atan2(-0.82, 0.57); // sunlit -X/+Z side matching LIT_FACE_YAW in people.js!
     const yaw = wrapAngle(baseYaw + camState.userYaw);
-    const pitch = clamp(0.04 + camState.userPitch, -0.35, 0.65);
-    const dist = (asp < 0.85 ? 3.2 : 2.8) * camState.userZoom;
+    const pitch = clamp(0.01 + camState.userPitch, -0.35, 0.65);
+    const dist = (asp < 0.85 ? 1.82 : 1.50) * camState.userZoom;
     const cp = Math.cos(pitch);
     let cx = sp.x + Math.sin(yaw) * cp * dist;
     let cz = sp.z + Math.cos(yaw) * cp * dist;
-    let cy = sy + Math.sin(pitch) * dist + 0.1;
+    let cy = sy + Math.sin(pitch) * dist + 0.02;
     [cx, cy, cz] = clampCameraClear(cx, cy, cz, sp.x, sp.z, opts.obstacles, opts.trees, 'foot');
-    const k = 1 - Math.exp(-7.5 * dt);
-    cam.fov += (38 - cam.fov) * k;
+    const farAway = !camState.initialized || Math.hypot(cam.position.x - cx, cam.position.z - cz) > 8;
+    const k = farAway ? 1.0 : (1 - Math.exp(-8.5 * dt));
+    camState.initialized = true;
+    cam.fov = farAway ? 34 : cam.fov + (34 - cam.fov) * k;
     cam.position.set(
       cam.position.x + (cx - cam.position.x) * k,
       cam.position.y + (cy - cam.position.y) * k,
       cam.position.z + (cz - cam.position.z) * k,
     );
     cam.up.set(0, 1, 0);
-    cam.lookAt(sp.x, sy - 0.04 + Math.max(0, -pitch) * 0.9, sp.z);
+    cam.lookAt(sp.x, sy - 0.03 + Math.max(0, -pitch) * 0.7, sp.z);
     cam.updateProjectionMatrix();
     return;
   }

@@ -6,7 +6,7 @@ export const RED = {
   'trailing scarf': 'his red from the first minute',
   'husky collars': 'the borrowed team wears his collars',
   'settlement campfire': '[P] fire prints red, because the coal is his',
-  'neighbours’ scarves': 'wool from his depot, matching settlement-night.jpg',
+  'Olav’s neck scarf': 'wool from his depot (Maren and Bram wear plain fur/wool collars)',
   'settlement doors (cabin, kennel, workshop, hall)': 'timber milled and supplied from his depot',
   'glasshouse tomato': 'grown under glass heated by his coal',
   'unasked sleigh ribbon': 'tied onto your sleigh bow once your name enters the gate list',

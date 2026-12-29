@@ -12,7 +12,7 @@ import {
   CHUNK_SIZE, buildRunTrees, buildAllLamps, buildRunRocks, buildCampSheds, generateChunk,
 } from './land.js';
 import { PROPOSALS } from './open.js';
-import { createPeople, makeFaceMarks } from './people.js';
+import { createPeople, buildCharacter } from './people.js';
 import { createTownVisuals, TOWN_CENTER } from './town.js';
 import { createLaunchFX } from './launch_fx.js';
 import { createWindFX } from './wind_fx.js';
@@ -1058,19 +1058,30 @@ function createBunkerScene(style, isPhone) {
   lamp.position.set(1.85, 2.2, -1.5);
   scene.add(lamp);
 
-  // Resident figure (clean bare-paper face facing +Z toward the player & key light!)
-  const host = get('musher', isPhone ? 'lo' : 'hi').build(style, { shadow: false });
-  host.add(makeFaceMarks(style));
-  host.position.set(0.35, 0, -2.0);
-  host.rotation.y = 0.05;
-  scene.add(host);
+  // Five bespoke indoor Bunker Row residents (no hoods, unmistakable outlines, clear bare-paper faces!)
+  const hosts = {};
+  const lod = isPhone ? 'lo' : 'hi';
+  for (const r of RESIDENTS) {
+    const hMesh = buildCharacter(r.id, style, lod);
+    hMesh.position.set(0.35, 0, -2.0);
+    hMesh.rotation.y = 0.22; // angled cleanly toward the warm front-right key light!
+    hMesh.visible = false;
+    scene.add(hMesh);
+    hosts[r.id] = hMesh;
+  }
+  let currentHost = hosts[RESIDENTS[0].id];
+  currentHost.visible = true;
 
   return {
     scene,
     props,
-    host,
+    hosts,
+    get host() { return currentHost; },
+    get hostHeadY() { return currentHost?.userData?.headY || 1.66; },
     setResident(res) {
       for (const [k, obj] of Object.entries(props)) obj.visible = k === res.prop;
+      for (const [id, obj] of Object.entries(hosts)) obj.visible = id === res.id;
+      currentHost = hosts[res.id] || hosts[RESIDENTS[0].id];
     },
   };
 }
@@ -1658,6 +1669,8 @@ export function createWorld(isPhone) {
     get sunDir() { return inSantaHall ? santaHall.sunDir : domes[(currentMood === 'day' && useCloudDome) ? 'clouds' : currentMood].userData.dir; },
     get inside() { return !!(activeBunker || inSantaHall); },
     get activeBunker() { return activeBunker; },
+    get bunkerHostHeadY() { return bunkerInterior.hostHeadY; },
+    get bunkerHosts() { return bunkerInterior.hosts; },
     get inSantaHall() { return inSantaHall; },
     santaHall,
     interiorPlayer,
@@ -1732,7 +1745,7 @@ export function createWorld(isPhone) {
       reindeerTeam.team.visible = rv;
       launchFX.root.visible = lv;
     },
-    sync(player, t, reducedMotion = false, rules = null, dt = 1 / 60, launch = null) {
+    sync(player, t, reducedMotion = false, rules = null, dt = 1 / 60, launch = null, speaker = null) {
       updateGround(player.x, player.z);
       queueChunksAround(player.x, player.z);
       stepStreamBudget();
@@ -1768,7 +1781,7 @@ export function createWorld(isPhone) {
       sleighRibbon.visible = !!rules?.gateUnlocked;
       riderPin.visible = !!rules?.santaGiftReceived;
       footPin.visible = !!rules?.santaGiftReceived;
-      people.update(player, t);
+      people.update(player, t, speaker);
       if (rules) {
         town.update(t, dt, rules);
         landmarks.updateCampLamps(campLitLamps(rules));
@@ -1786,7 +1799,7 @@ export function createWorld(isPhone) {
         world.finishUniforms.frost = 0;
         world.finishUniforms.breakFlash = 0;
         world.finishUniforms.goldAmt = 0;
-        bunkerInterior.host.rotation.y = Math.atan2(interiorPlayer.x - 0.35, interiorPlayer.z + 2.0);
+        bunkerInterior.host.rotation.y = speaker ? 0.28 : Math.atan2(interiorPlayer.x - 0.35, interiorPlayer.z + 2.0);
         return;
       }
 
@@ -1897,9 +1910,10 @@ export function createWorld(isPhone) {
         }
       }
 
-      // Position husky sleigh & dogs (hidden while flying, on terrace, or replaced by swan sleigh in Beat 5/6)
+      // Position husky sleigh & dogs (hidden while flying, on terrace, in Beat 5/6, OR during close outdoor portrait speech!)
+      const hideForPortrait = !!speaker && !world.inside;
       const anchor = player.mode === 'sleigh' ? player : player.sleigh;
-      const showHuskyTeam = !isFlying && !isTerrace;
+      const showHuskyTeam = !isFlying && !isTerrace && !hideForPortrait;
       sledGroup.visible = showHuskyTeam && !lfx.hideSled;
       ropes.setVisible(showHuskyTeam && !lfx.hideSled && !(launch && launch.changeAmt > 0.02));
       if (showHuskyTeam) {
@@ -1908,9 +1922,9 @@ export function createWorld(isPhone) {
       }
 
       const onSleigh = player.mode === 'sleigh';
-      riderMusher.visible = onSleigh && !lfx.hideSled;
-      skierGroup.visible = player.mode === 'skis';
-      footGroup.visible = player.mode === 'foot' || isTerrace;
+      riderMusher.visible = onSleigh && !lfx.hideSled && !hideForPortrait;
+      skierGroup.visible = player.mode === 'skis' && !hideForPortrait;
+      footGroup.visible = (player.mode === 'foot' || isTerrace) && !hideForPortrait;
 
       // Reindeer sleigh: visible when flying, parked on Sky City terrace, waiting in the snow, OR printing in Beat 5/6!
       if (!lfx.overrideDeer) {

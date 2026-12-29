@@ -986,10 +986,13 @@ requestAnimationFrame(tick);
     && Math.hypot(player.x - CLOUD_DECK.reindeerSpot.x, player.z - CLOUD_DECK.reindeerSpot.z) < 11.5;
   const nearHallDoor = !world.inSantaHall && world.nearHallDoor(player);
   const nearMailbox = !world.activeBunker && !world.inSantaHall && world.nearMailbox(player);
+  const activeSpeaker = strips.getSpeaker();
   updateCamera(world.camera, camState, player, readCameraControls(), dt, {
     reducedMotion: rules.reducedMotion,
-    speaker: strips.getSpeaker(),
+    speaker: activeSpeaker,
     insideBunker: world.activeBunker,
+    bunkerSpeaking: !!(world.activeBunker && (strips.isSpeechOpen() || strips.hasErrandOffer())),
+    bunkerHeadY: world.bunkerHostHeadY,
     insideSantaHall: world.inSantaHall,
     santaX: world.santaHall.tour.x,
     interiorPlayer: world.interiorPlayer,
@@ -999,7 +1002,7 @@ requestAnimationFrame(tick);
     trees: world.trees,
     launchCam: computeLaunchCamera(launch, rules.reducedMotion),
   });
-  world.sync(player, player.t, rules.reducedMotion, rules, dt, launch);
+  world.sync(player, player.t, rules.reducedMotion, rules, dt, launch, world.activeBunker ? (strips.isSpeechOpen() || strips.hasErrandOffer()) : activeSpeaker);
   strips.update(player, auto, rules, dt, {
     printModeLabel: currentPrintMode(rules).label,
     mapView: { panX: camState.mapPanX, panY: camState.mapPanY, zoom: camState.mapZoom },
@@ -1157,9 +1160,35 @@ window.pf = {
   enterBunker(id) {
     const r = RESIDENTS.find(x => x.id === id) || RESIDENTS[0];
     world.enterBunker(r);
-    camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1;
+    camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
     strips.showSpeech(r.name, r.greet, 5.5);
     return r.id;
+  },
+  talkTo(id) {
+    // Open a real conversation with any of the 11 characters (bunker resident, camp worker, or neighbour)
+    const res = RESIDENTS.find(x => x.id === id);
+    if (res) {
+      world.enterBunker(res);
+      camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
+      strips.showSpeech(res.name, res.greet, 9.0);
+      return res.name;
+    }
+    world.exitBunker();
+    world.exitSantaHall();
+    const w = world.people.workers.find(x => x.data.id === id);
+    const a = world.people.actors.find(x => x.data.id === id);
+    const entry = w || a;
+    if (!entry) return null;
+    player.mode = 'foot';
+    player.x = entry.data.x + 2.8;
+    player.z = entry.data.z - 2.4;
+    player.y = h(player.x, player.z);
+    player.vx = 0; player.vz = 0; player.speed = 0;
+    world.prewarmAround(entry.data.x, entry.data.z);
+    camState.userYaw = 0; camState.userPitch = 0; camState.userZoom = 1; camState.initialized = false;
+    const label = entry.data.realName || entry.data.name;
+    strips.showSpeech(label, entry.data.greet || entry.data.line || 'Evening.', 9.0, entry.data);
+    return label;
   },
   enterSantaHall(quiet = false) {
     auto.active = false;

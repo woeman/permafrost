@@ -117,7 +117,7 @@ const held = new Set();
 let patPressed = false;
 
 const touch = {
-  steer: 0, throttle: 0, burst: false, brake: false,
+  steer: 0, throttle: 0, burst: false, brake: false, jump: false, holdF: false,
   camActive: false, camId: null, camLastX: 0, camLastY: 0, pinchDist: null,
   padId: null, padOriginX: 0, padOriginY: 0,
 };
@@ -181,14 +181,26 @@ function presentSantaBeat(step) {
     playLowBell();
     persist();
   }
-  strips.showSpeech('Santa', line, Math.max(9, beat.pauseSec - 1), null, 'E continue · C ask about camp');
+  strips.showSpeech(
+    'Santa',
+    line,
+    Math.max(9, beat.pauseSec - 1),
+    null,
+    strips.isTouchMode() ? 'Tap Act to continue · Tap Ask about camp' : 'E continue · C ask about camp',
+  );
 }
 
 function askSantaAboutCamp() {
   const line = SANTA_CAMP_REPLIES[rules.santaCampAsked % SANTA_CAMP_REPLIES.length];
   rules.santaCampAsked++;
   persist();
-  strips.showSpeech('Santa', line, 7.5, null, 'E continue · B leave');
+  strips.showSpeech(
+    'Santa',
+    line,
+    7.5,
+    null,
+    strips.isTouchMode() ? 'Tap Act to continue · Menu to leave' : 'E continue · B leave',
+  );
 }
 
 function handleActionKey() {
@@ -588,11 +600,25 @@ function activateMenu(action) {
     strips.setMenuOpen(false);
   } else if (action === 'build') {
     strips.setMenuOpen(false);
-    toggleBuildMode();
+    if (world.inSantaHall) { world.exitSantaHall(); camState.initialized = false; strips.hideSpeech(); }
+    else if (world.activeBunker) { world.exitBunker(); camState.initialized = false; strips.hideSpeech(); }
+    else toggleBuildMode();
   } else if (action === 'pack') {
     strips.setPackOpen(true, rules);
   } else if (action === 'map') {
     strips.setMapOpen(true, player, rules);
+  } else if (action === 'swap') {
+    strips.setMenuOpen(false);
+    if (!world.inSantaHall && !world.activeBunker && !world.town.cursor.active && player.mode !== 'flying' && player.mode !== 'terrace') {
+      auto.active = false;
+      swapMode(player);
+    }
+  } else if (action === 'call') {
+    strips.setMenuOpen(false);
+    if (callDogs(player)) {
+      playBark(1.06);
+      strips.showSpeech('The Team', 'Six heads lift across the snow and turn towards you.', 2.6);
+    }
   } else if (action === 'restart') {
     auto.active = false;
     resetRun(player);
@@ -619,11 +645,46 @@ function activateMenu(action) {
   }
 }
 
+function handleContextSecondary() {
+  if (strips.hasTradeOffer()) {
+    strips.clearTradeOffer();
+    strips.hideSpeech();
+  } else if (strips.hasErrandOffer()) {
+    const offer = strips.clearErrandOffer();
+    declineErrand(rules, offer.errand.id);
+    persist();
+    strips.showSpeech(offer.resident.name, offer.errand.decline, 3.8);
+  } else if (world.town.cursor.active) {
+    world.town.rotateCursor();
+  } else if (world.inSantaHall) {
+    if (world.interiorPlayer.z > 6.2) {
+      world.exitSantaHall();
+      camState.initialized = false;
+      strips.hideSpeech();
+    } else {
+      askSantaAboutCamp();
+    }
+  } else if (world.activeBunker) {
+    world.exitBunker();
+    camState.initialized = false;
+    strips.hideSpeech();
+  }
+}
+
 function bindTouch() {
   const pad = document.getElementById('touch-pad');
   const knob = document.getElementById('touch-knob');
+  const btnMenu = document.getElementById('touch-menu');
   const btnAct = document.getElementById('touch-act');
   const btnBurst = document.getElementById('touch-burst');
+  const btnJump = document.getElementById('touch-jump');
+  const btnSkis = document.getElementById('touch-skis');
+  const btnCtx = document.getElementById('touch-ctx');
+
+  // Switch cleanly into touch-prompt mode on first touch pointer event!
+  window.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'touch') strips.setTouchMode(true);
+  }, { passive: true });
 
   pad.addEventListener('pointerdown', e => {
     touch.padId = e.pointerId;
@@ -650,11 +711,53 @@ function bindTouch() {
     knob.style.transform = `translate(calc(-50% + ${dx * 28}px), calc(-50% + ${dy * 28}px))`;
   }
 
+  btnMenu?.addEventListener('click', e => {
+    e.preventDefault();
+    if (strips.isSettingsOpen()) { strips.setSettingsOpen(false); strips.setMenuOpen(true); }
+    else if (strips.isMapOpen()) strips.setMapOpen(false);
+    else if (strips.isPackOpen()) strips.setPackOpen(false);
+    else strips.setMenuOpen(!strips.isMenuOpen());
+  });
   btnAct.addEventListener('pointerdown', e => { e.preventDefault(); handleActionKey(); });
   btnBurst.addEventListener('pointerdown', e => { e.preventDefault(); touch.burst = true; });
   const endBurst = () => { touch.burst = false; };
   btnBurst.addEventListener('pointerup', endBurst);
   btnBurst.addEventListener('pointercancel', endBurst);
+
+  btnJump?.addEventListener('pointerdown', e => { e.preventDefault(); touch.jump = true; });
+  const endJump = () => { touch.jump = false; };
+  btnJump?.addEventListener('pointerup', endJump);
+  btnJump?.addEventListener('pointercancel', endJump);
+
+  // Part 4 & 10: Tap Skis (<0.25 s) swaps sleigh/skis; HOLD Skis launches into flight!
+  btnSkis?.addEventListener('pointerdown', e => { e.preventDefault(); touch.holdF = true; });
+  const endSkis = () => { touch.holdF = false; };
+  btnSkis?.addEventListener('pointerup', endSkis);
+  btnSkis?.addEventListener('pointercancel', endSkis);
+
+  btnCtx?.addEventListener('pointerdown', e => { e.preventDefault(); handleContextSecondary(); });
+
+  // Tap map or speech strip to close/advance cleanly on touch without needing Esc!
+  document.getElementById('strip-map')?.addEventListener('click', () => {
+    if (strips.isMapOpen()) strips.setMapOpen(false);
+  });
+  document.getElementById('strip-pack')?.addEventListener('click', e => {
+    const row = e.target.closest?.('.pack-row');
+    if (row) {
+      const id = row.dataset.item;
+      if (id && eatItem(rules, id)) {
+        strips.setPackOpen(false);
+        strips.showSpeech('Hot Broth', 'Warmth settles in your gloves and the dogs perk up.', 2.8);
+        persist();
+      } else if (id && dropItem(rules, id, 1) > 0) {
+        playStrike(false);
+        persist();
+        strips.setPackOpen(true, rules);
+      }
+    } else if (e.target.closest?.('h2')) {
+      strips.setPackOpen(false);
+    }
+  });
 
   const pointers = new Map();
   canvas.addEventListener('pointerdown', e => {
@@ -784,14 +887,15 @@ requestAnimationFrame(tick);
       let inp;
       player.gateOpen = !!rules.gateUnlocked;
       if (world.inSantaHall) {
-        // Nothing in Santa's hall moves faster than Santa's 1.30 m/s walk!
-        const mvX = (held.has('d') || held.has('arrowright') ? 1 : 0) - (held.has('a') || held.has('arrowleft') ? 1 : 0);
-        const mvZ = (held.has('s') || held.has('arrowdown') ? 1 : 0) - (held.has('w') || held.has('arrowup') ? 1 : 0);
-        const mag = Math.hypot(mvX, mvZ) || 1;
+        // Nothing in Santa's hall moves faster than Santa's 1.30 m/s walk! Thumb pad ALSO moves cleanly here!
+        const mvX = (held.has('d') || held.has('arrowright') ? 1 : 0) - (held.has('a') || held.has('arrowleft') ? 1 : 0) - touch.steer;
+        const mvZ = (held.has('s') || held.has('arrowdown') ? 1 : 0) - (held.has('w') || held.has('arrowup') ? 1 : 0) - touch.throttle;
+        const mag = Math.hypot(mvX, mvZ);
         const ip = world.interiorPlayer;
-        if (mvX !== 0 || mvZ !== 0) {
-          ip.x = clamp(ip.x + (mvX / mag) * HALL_SPEEDS.playerWalk * DT, -11.8, 10.5);
-          ip.z = clamp(ip.z + (mvZ / mag) * HALL_SPEEDS.playerWalk * DT, -1.6, 7.2);
+        if (mag > 0.08) {
+          const s = Math.min(1, mag);
+          ip.x = clamp(ip.x + (mvX / mag) * HALL_SPEEDS.playerWalk * s * DT, -11.8, 10.5);
+          ip.z = clamp(ip.z + (mvZ / mag) * HALL_SPEEDS.playerWalk * s * DT, -1.6, 7.2);
         }
         // Unhurried automatic ~4-minute tour progression when standing calmly with him
         const tour = world.santaHall.tour;
@@ -803,19 +907,19 @@ requestAnimationFrame(tick);
         }
         inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
       } else if (world.activeBunker) {
-        const mvX = (held.has('d') || held.has('arrowright') ? 1 : 0) - (held.has('a') || held.has('arrowleft') ? 1 : 0);
-        const mvZ = (held.has('s') || held.has('arrowdown') ? 1 : 0) - (held.has('w') || held.has('arrowup') ? 1 : 0);
+        const mvX = (held.has('d') || held.has('arrowright') ? 1 : 0) - (held.has('a') || held.has('arrowleft') ? 1 : 0) - touch.steer;
+        const mvZ = (held.has('s') || held.has('arrowdown') ? 1 : 0) - (held.has('w') || held.has('arrowup') ? 1 : 0) - touch.throttle;
         const ip = world.interiorPlayer;
-        ip.x += mvX * 2.8 * DT;
-        ip.z += mvZ * 2.8 * DT;
+        ip.x += clamp(mvX, -1, 1) * 2.8 * DT;
+        ip.z += clamp(mvZ, -1, 1) * 2.8 * DT;
         const r = Math.hypot(ip.x, ip.z);
         if (r > 4.9) { ip.x = (ip.x / r) * 4.9; ip.z = (ip.z / r) * 4.9; }
         inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
       } else if (world.town.cursor.active) {
-        // W A S D moves the build ghost across the settlement snow; Shift moves faster
-        const mvX = (held.has('a') || held.has('arrowleft') ? 1 : 0) - (held.has('d') || held.has('arrowright') ? 1 : 0);
-        const mvZ = (held.has('w') || held.has('arrowup') ? 1 : 0) - (held.has('s') || held.has('arrowdown') ? 1 : 0);
-        world.town.moveCursor(mvX, mvZ, held.has('shift'), DT, rules);
+        // W A S D AND the thumb pad move the build ghost across the settlement snow!
+        const mvX = (held.has('a') || held.has('arrowleft') ? 1 : 0) - (held.has('d') || held.has('arrowright') ? 1 : 0) + touch.steer;
+        const mvZ = (held.has('w') || held.has('arrowup') ? 1 : 0) - (held.has('s') || held.has('arrowdown') ? 1 : 0) + touch.throttle;
+        world.town.moveCursor(clamp(mvX, -1, 1), clamp(mvZ, -1, 1), held.has('shift') || touch.burst, DT, rules);
         inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
       } else if (strips.isGathering()) {
         inp = { throttle: 0, steer: 0, brake: true, burst: false, pat: false };
@@ -1110,7 +1214,45 @@ window.pf = {
       wake: +launch.wake.toFixed(3),
       inRiver: player.inRiver || null,
       cloudSkim: !!player.cloudSkim,
+      interiorX: +(world.interiorPlayer.x || 0).toFixed(2),
+      interiorZ: +(world.interiorPlayer.z || 0).toFixed(2),
+      cursorX: +(world.town.cursor.x || 0).toFixed(2),
+      cursorZ: +(world.town.cursor.z || 0).toFixed(2),
+      cursorRot: +(world.town.cursor.ry ?? 0).toFixed(2),
+      touchMode: strips.isTouchMode(),
     };
+  },
+  setTouchMode(on) {
+    strips.setTouchMode(!!on);
+    return strips.isTouchMode();
+  },
+  driverInFrame() {
+    world.camera.updateMatrixWorld();
+    const pts = [
+      [player.x, player.y + 0.05, player.z],
+      [player.x, player.y + 1.0, player.z],
+      [player.x, player.y + 1.85, player.z],
+      [player.x - 0.36, player.y + 1.2, player.z],
+      [player.x + 0.36, player.y + 1.2, player.z],
+    ];
+    const proj = pts.map(([x, y, z]) => {
+      const v = new THREE.Vector3(x, y, z).project(world.camera);
+      return { x: +v.x.toFixed(3), y: +v.y.toFixed(3), z: +v.z.toFixed(3) };
+    });
+    return {
+      inView: proj.every(v => v.x > -0.96 && v.x < 0.96 && v.y > -0.96 && v.y < 0.96 && v.z < 1),
+      proj,
+    };
+  },
+  goBunker(i = 0) {
+    const r = RESIDENTS[i] || RESIDENTS[0];
+    if (player.mode === 'flying' || player.mode === 'terrace') player.mode = 'sleigh';
+    player.x = r.bunker.x; player.z = r.bunker.z - 8.0; player.y = h(player.x, player.z);
+    player.vx = 0; player.vy = 0; player.vz = 0; player.speed = 0; player.grounded = true;
+    player.sleigh.x = player.x; player.sleigh.z = player.z; player.sleigh.y = player.y;
+    world.prewarmAround(player.x, player.z);
+    camState.initialized = false;
+    return r.id;
   },
   setLaunchBeat(tEff, freeze = false) {
     // Diagnostic helper for inspecting & screenshotting each launch beat at its exact millisecond

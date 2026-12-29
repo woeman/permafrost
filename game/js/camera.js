@@ -222,7 +222,7 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
   stepCameraInput(camState, controls, isMoving, dt, player.mode);
 
   const asp = cam.aspect || 1.6;
-  const phoneWide = asp < 0.85 ? mix(1.18, 1.0, clamp((asp - 0.42) / 0.43, 0, 1)) : 1.0;
+  const phoneWide = asp < 0.85 ? mix(1.36, 1.0, clamp((asp - 0.42) / 0.43, 0, 1)) : 1.0;
 
   // Inside Santa's Hall (Part 3 + Milestone 7): I J K L & U O freely look and zoom, staying where placed!
   if (opts.insideSantaHall) {
@@ -367,12 +367,13 @@ export function updateCamera(cam, camState, player, controls, dt, opts = {}) {
     targetRoll = 0;
   } else if (player.mode === 'sleigh') {
     const speedT = clamp((player.speed - 4) / 28, 0, 1);
-    targetDist = mix(11.0, 7.0, speedT) * phoneWide * camState.userZoom;
+    const isPhone = asp < 0.85;
+    targetDist = mix(isPhone ? 12.0 : 11.0, 7.0, speedT) * phoneWide * camState.userZoom;
     targetHeight = mix(2.6, 1.3, speedT);
-    targetFov = mix(48, 66, speedT);
-    sideBias = asp < 0.85 ? 0.26 : 0.42;
-    lookAhead = mix(2.4, 3.6, speedT);
-    lookYOff = asp < 0.85 ? 1.55 : 1.35;
+    targetFov = mix(isPhone ? 54 : 48, 66, speedT);
+    sideBias = isPhone ? 0.14 : 0.42;
+    lookAhead = mix(isPhone ? 1.15 : 2.4, isPhone ? 2.6 : 3.6, speedT);
+    lookYOff = isPhone ? 1.35 : 1.35;
     targetRoll = reducedMotion ? 0 : clamp(-player.steerVisual * 0.055 * speedT - player.lateralSpeed * 0.004, -0.075, 0.075);
   } else if (player.mode === 'skis') {
     const speedT = clamp((player.speed - 3) / 24, 0, 1);

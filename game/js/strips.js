@@ -74,6 +74,25 @@ export function createStrips() {
   const elSetMotion = document.getElementById('set-motion');
   const elSetText = document.getElementById('set-text');
   const elSetSound = document.getElementById('set-sound');
+  const elTouchCtx = document.getElementById('touch-ctx');
+  const elTouchSkis = document.getElementById('touch-skis');
+  const elTouchJump = document.getElementById('touch-jump');
+  const elTouchBurst = document.getElementById('touch-burst');
+  const elTouchAct = document.getElementById('touch-act');
+  const elMenuKeys = document.getElementById('menu-keys');
+  const elSettingsKeys = document.getElementById('settings-keys');
+  const elMapCloseHint = document.getElementById('map-close-hint');
+  const elPackKeys = document.getElementById('pack-keys');
+  const elSetBackKey = document.getElementById('set-back-key');
+
+  let touchMode = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+  function setTouchMode(on) {
+    touchMode = !!on;
+    if (typeof document !== 'undefined') document.body.classList.toggle('touch-mode', touchMode);
+  }
+  if (touchMode) setTouchMode(true);
+  // Translate keyboard key hints into on-screen touch button names whenever touchMode is active!
+  function fmtPrompt(kbText, touchText) { return touchMode ? touchText : kbText; }
 
   let drivingQuiet = 0;
   let speechTimer = 0;
@@ -97,10 +116,11 @@ export function createStrips() {
   let pendingErrandOffer = null; // { resident, errand }
   let pendingTradeOffer = null;  // { neighbour, offer }
 
-  function showSpeech(name, line, secs = 4.2, speakerObj = null, hint = 'E to continue') {
+  function showSpeech(name, line, secs = 4.2, speakerObj = null, hint = null) {
     elSpeechName.textContent = name;
     elSpeechText.textContent = line;
-    if (elSpeechHint) elSpeechHint.textContent = hint;
+    const hTxt = hint ?? fmtPrompt('E to continue', 'Tap Act to continue');
+    if (elSpeechHint) elSpeechHint.textContent = hTxt;
     elSpeech.hidden = false;
     speechTimer = secs;
     speaker = speakerObj;
@@ -109,7 +129,13 @@ export function createStrips() {
   function showErrandOffer(resident, errand) {
     pendingTradeOffer = null;
     pendingErrandOffer = { resident, errand };
-    showSpeech(resident.name, errand.offer, 999, null, `E accept "${errand.title}" · Esc decline`);
+    showSpeech(
+      resident.name,
+      errand.offer,
+      999,
+      null,
+      fmtPrompt(`E accept "${errand.title}" · Esc decline`, `Tap Act to accept "${errand.title}" · Tap Decline`),
+    );
   }
 
   function clearErrandOffer() {
@@ -128,7 +154,10 @@ export function createStrips() {
       offer.line,
       999,
       neighbour,
-      `E trade ${offer.wants.count} ${wantName} for ${offer.gives.count} ${giveName} · Esc say no`,
+      fmtPrompt(
+        `E trade ${offer.wants.count} ${wantName} for ${offer.gives.count} ${giveName} · Esc say no`,
+        `Tap Act to trade ${offer.wants.count} ${wantName} for ${offer.gives.count} ${giveName} · Tap Decline`,
+      ),
     );
   }
 
@@ -184,6 +213,7 @@ export function createStrips() {
       if (elSetText) elSetText.textContent = currentTextSize(rules).label;
       if (elSetSound) elSetSound.textContent = rules.soundOn !== false ? 'On' : 'Muted';
     }
+    if (elSetBackKey) elSetBackKey.textContent = fmtPrompt('Esc', 'Tap');
   }
 
   function moveSettings(dir, rules = null) {
@@ -248,7 +278,7 @@ export function createStrips() {
     } else {
       elPackItems.innerHTML = list.map((it, i) => `
         <button class="pack-row${i === packIndex ? ' selected' : ''}" data-item="${it.id}">
-          <span>${it.name}${it.edible ? ' (E eat · X put down)' : ' (E put down)'}</span>
+          <span>${it.name}${touchMode ? (it.edible ? ' (Tap to use)' : ' (Tap to put down)') : (it.edible ? ' (E eat · X put down)' : ' (E put down)')}</span>
           <strong>${it.count}</strong>
         </button>`).join('');
     }
@@ -286,7 +316,7 @@ export function createStrips() {
     const sweetCenter = kind === 'fishing' ? 0.72 : 0.56;
     gather = { kind, elapsed: 0, duration: kind === 'fishing' ? 4.2 : 3.4, sweetCenter, sweetHalf, pos: 0 };
     elGatherTitle.textContent = info.title;
-    elGatherHint.textContent = info.hint;
+    elGatherHint.textContent = touchMode ? info.hint.replace(/Press E|with E/g, 'Tap Act') : info.hint;
     elGatherSweet.style.left = `${(sweetCenter - sweetHalf) * 100}%`;
     elGatherSweet.style.width = `${sweetHalf * 200}%`;
     elGatherNeedle.style.left = '0%';
@@ -471,8 +501,14 @@ export function createStrips() {
       drivingQuiet = 0;
     }
 
-    if (mapOpen) drawMap(player, rules, opts.mapView);
-    if (packOpen) renderPack(rules);
+    if (mapOpen) {
+      drawMap(player, rules, opts.mapView);
+      if (elMapCloseHint) elMapCloseHint.textContent = fmtPrompt('M or Esc to close', 'Tap map to close');
+    }
+    if (packOpen) {
+      renderPack(rules);
+      if (elPackKeys) elPackKeys.textContent = fmtPrompt('W S select · E use or put down · X put down · Q or Esc close', 'Tap item to use or put down · Tap Menu to close');
+    }
 
     if (player.tipped > 0 && !lastTipped) {
       showSpeech('The Team', TIP_LINES[tipCount++ % TIP_LINES.length], 2.2);
@@ -559,7 +595,9 @@ export function createStrips() {
         const affordable = hasCost(rules, next.cost);
         const status = !opts.buildCursor.valid
           ? 'Move to clear snow'
-          : (affordable ? 'E place · R turn · B leave' : 'Need more supplies · B leave');
+          : (affordable
+            ? fmtPrompt('E place · R turn · B leave', 'Tap Act to place · Tap Turn · Menu to leave')
+            : fmtPrompt('Need more supplies · B leave', 'Need more supplies · Menu to leave'));
         elBuildName.textContent = `${next.stepIndex + 1}/9  ${next.name}`;
         elBuildCost.textContent = `${parts.join(' · ')} — ${status}`;
         elBuild.hidden = false;
@@ -586,32 +624,32 @@ export function createStrips() {
         // Coat on hook (x = +5.8, OPEN.chair = null): pressing E does nothing & shows no prompt!
         const nearCoat = Math.hypot((opts.interiorPlayer?.x || 0) - 5.8, (opts.interiorPlayer?.z || 0) - (-2.6)) < 2.2;
         if (atDoor) {
-          elAction.textContent = 'E  Step onto terrace';
+          elAction.textContent = fmtPrompt('E  Step onto terrace', 'Tap Act — Step onto terrace');
           elAction.hidden = false;
           elAction.classList.remove('faded');
         } else if (nearCoat) {
           elAction.hidden = true;
         } else {
-          elAction.textContent = 'E  Continue · C ask about camp · B leave';
+          elAction.textContent = fmtPrompt('E  Continue · C ask about camp · B leave', 'Tap Act to continue · Tap Ask about camp');
           elAction.hidden = false;
           elAction.classList.remove('faded');
         }
       } else if (opts.insideBunker) {
         const atDoor = (opts.interiorPlayer?.z || 0) > 4.2;
-        elAction.textContent = atDoor ? 'E  Step outside' : `E  Speak with ${opts.insideBunker.name.split(' ')[0]} · B leave`;
+        const first = opts.insideBunker.name.split(' ')[0];
+        elAction.textContent = atDoor
+          ? fmtPrompt('E  Step outside', 'Tap Act — Step outside')
+          : fmtPrompt(`E  Speak with ${first} · B leave`, `Tap Act — Speak with ${first} · Tap Leave`);
         elAction.hidden = false;
         elAction.classList.remove('faded');
-      } else if (opts.inSantaHall) {
-      elErrand.textContent = 'The great hall';
-      elErrand.classList.remove('faded');
-    } else if (player.mode === 'flying') {
+      } else if (player.mode === 'flying') {
         const dCity = Math.hypot(player.x - CLOUD_DECK.cityX, player.z - CLOUD_DECK.cityZ);
         if (dCity < 55 && player.y > CLOUD_DECK.topY - 25) {
-          elAction.textContent = 'E  Land on terrace';
+          elAction.textContent = fmtPrompt('E  Land on terrace', 'Tap Act — Land on terrace');
           elAction.hidden = false;
           elAction.classList.remove('faded');
         } else if (player.y < CLOUD_DECK.bottomY + 15) {
-          elAction.textContent = 'E  Land in the valley';
+          elAction.textContent = fmtPrompt('E  Land in the valley', 'Tap Act — Land in the valley');
           elAction.hidden = false;
           elAction.classList.remove('faded');
         } else {
@@ -620,60 +658,61 @@ export function createStrips() {
       } else if (player.mode === 'terrace') {
         const dSled = Math.hypot(player.x - (CLOUD_DECK.cityX + 9.5), player.z - (CLOUD_DECK.cityZ - 17.2));
         if (opts.nearHallDoor) {
-          elAction.textContent = 'E  Enter the hall';
+          elAction.textContent = fmtPrompt('E  Enter the hall', 'Tap Act — Enter the hall');
           elAction.hidden = false;
           elAction.classList.remove('faded');
         } else if (dSled < 7.5) {
-          elAction.textContent = 'E  Take off in red sleigh';
+          elAction.textContent = fmtPrompt('E  Take off in red sleigh', 'Tap Act — Take off in red sleigh');
           elAction.hidden = false;
           elAction.classList.remove('faded');
         } else {
           elAction.hidden = true;
         }
       } else if (opts.nearMailbox && player.speed < 6.0) {
-        elAction.textContent = 'E  Read mailbox card';
+        elAction.textContent = fmtPrompt('E  Read mailbox card', 'Tap Act — Read mailbox card');
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (opts.nearReindeer && player.speed < 8.0) {
-        elAction.textContent = 'E  Board reindeer sleigh';
+        elAction.textContent = fmtPrompt('E  Board reindeer sleigh', 'Tap Act — Board reindeer sleigh');
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (nearBunker && player.speed < 8.0) {
-        elAction.textContent = `E  Enter ${nearBunker.name.split(' ')[0]}’s bunker`;
+        const bFirst = nearBunker.name.split(' ')[0];
+        elAction.textContent = fmtPrompt(`E  Enter ${bFirst}’s bunker`, `Tap Act — Enter ${bFirst}’s bunker`);
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (nearWorker && player.speed < 6.0) {
-        elAction.textContent = 'E  Talk';
+        elAction.textContent = fmtPrompt('E  Talk', 'Tap Act — Talk');
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (nearBoard && player.speed < 6.0) {
-        elAction.textContent = 'E  Hands available';
+        elAction.textContent = fmtPrompt('E  Hands available', 'Tap Act — Hands available');
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (station && player.speed < 6.5) {
         // Part 1: Work comes first! At a stump, kettle, or carving block, E always does the work.
-        elAction.textContent = `E  ${station.label}`;
+        elAction.textContent = fmtPrompt(`E  ${station.label}`, `Tap Act — ${station.label}`);
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (nearNpc && player.speed < 6.0) {
-        elAction.textContent = `E  Talk to ${nearNpc.name}`;
+        elAction.textContent = fmtPrompt(`E  Talk to ${nearNpc.name}`, `Tap Act — Talk to ${nearNpc.name}`);
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (curio && player.speed < 9.0) {
-        elAction.textContent = 'E  Look closer';
+        elAction.textContent = fmtPrompt('E  Look closer', 'Tap Act — Look closer');
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (player.mode !== 'sleigh' && dSleigh < 9.0) {
-        elAction.textContent = 'E  Board sleigh';
+        elAction.textContent = fmtPrompt('E  Board sleigh', 'Tap Act — Board sleigh');
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (player.mode === 'sleigh' && player.speed < 3.2) {
         const nextDog = player.dogs[(player.patDogIndex + 1) % player.dogs.length];
-        elAction.textContent = `E  Pat ${nextDog.displayName}`;
+        elAction.textContent = fmtPrompt(`E  Pat ${nextDog.displayName}`, `Tap Act — Pat ${nextDog.displayName}`);
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else if (showHoldFHint) {
-        elAction.textContent = 'Hold F';
+        elAction.textContent = fmtPrompt('Hold F', 'Hold Skis');
         elAction.hidden = false;
         elAction.classList.remove('faded');
       } else {
@@ -683,13 +722,55 @@ export function createStrips() {
       elAction.hidden = true;
     }
 
+    // Part 10: Update touch buttons cleanly (all >= 44 px, contextual 2nd button ONLY shown when it has a job!)
+    const outdoors = !opts.inSantaHall && !opts.insideBunker && !buildActive && !overlay && !gather;
+    if (elTouchSkis) {
+      elTouchSkis.hidden = !outdoors || player.mode === 'flying' || player.mode === 'terrace';
+      elTouchSkis.textContent = player.mode === 'skis' ? 'Sleigh' : 'Skis';
+    }
+    if (elTouchJump) {
+      elTouchJump.hidden = !outdoors || player.mode === 'terrace';
+    }
+    if (elTouchBurst) {
+      elTouchBurst.hidden = !outdoors;
+    }
+    if (elTouchAct) {
+      elTouchAct.hidden = overlay;
+      elTouchAct.textContent = buildActive ? 'Place' : (pendingErrandOffer ? 'Accept' : (pendingTradeOffer ? 'Trade' : 'Act'));
+    }
+    if (elTouchCtx) {
+      let ctxJob = null;
+      if (!overlay) {
+        if (pendingErrandOffer || pendingTradeOffer) ctxJob = 'Decline';
+        else if (buildActive) ctxJob = 'Turn';
+        else if (opts.inSantaHall) ctxJob = (opts.interiorPlayer?.z || 0) > 6.2 ? 'Leave' : 'Ask about camp';
+        else if (opts.insideBunker) ctxJob = 'Leave';
+      }
+      elTouchCtx.hidden = !ctxJob;
+      if (ctxJob) elTouchCtx.textContent = ctxJob;
+    }
+
     if (menuOpen) {
       const aBtn = document.querySelector('#menu-list [data-action="auto"]');
-      if (aBtn) aBtn.textContent = auto.active ? 'Stop watching' : 'Watch me play (P)';
+      if (aBtn) aBtn.textContent = auto.active ? 'Stop watching' : fmtPrompt('Watch me play (P)', 'Watch me play');
       const mBtn = document.querySelector('#menu-list [data-action="mood"]');
       if (mBtn) mBtn.textContent = `Weather: ${rules.currentMood}`;
+      const bBtn = document.querySelector('#menu-list [data-action="build"]');
+      if (bBtn) bBtn.textContent = buildActive ? 'Leave build mode' : (opts.inSantaHall || opts.insideBunker ? 'Step outside' : fmtPrompt('Build settlement (B)', 'Build settlement'));
+      const sBtn = document.querySelector('#menu-list [data-action="swap"]');
+      if (sBtn) sBtn.textContent = player.mode === 'skis' ? fmtPrompt('Switch to sleigh (F)', 'Switch to sleigh') : fmtPrompt('Switch to skis (F)', 'Switch to skis');
+      const cBtn = document.querySelector('#menu-list [data-action="call"]');
+      if (cBtn) cBtn.textContent = fmtPrompt('Call the dogs (C)', 'Call the dogs');
+      const pBtn = document.querySelector('#menu-list [data-action="pack"]');
+      if (pBtn) pBtn.textContent = fmtPrompt('Pack & trades (Q)', 'Pack & trades');
+      const mpBtn = document.querySelector('#menu-list [data-action="map"]');
+      if (mpBtn) mpBtn.textContent = fmtPrompt('Open map (M)', 'Open map');
+      if (elMenuKeys) elMenuKeys.textContent = fmtPrompt('W S select · E choose · Esc close', 'Tap an option');
     }
-    if (settingsOpen) renderSettings(rules);
+    if (settingsOpen) {
+      renderSettings(rules);
+      if (elSettingsKeys) elSettingsKeys.textContent = fmtPrompt('W S select · E change · Esc back', 'Tap a setting');
+    }
   }
 
   return {
@@ -714,6 +795,8 @@ export function createStrips() {
     getSelectedAction,
     getSelectedSetting,
     applyTextScale,
+    setTouchMode,
+    isTouchMode: () => touchMode,
     startGather,
     strikeGather,
     cancelGather,

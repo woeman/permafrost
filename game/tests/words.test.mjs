@@ -74,7 +74,7 @@ function collectAllSpeech() {
     }
   }
   for (const e of ERRANDS) {
-    for (const k of ['offer', 'progress', 'complete', 'decline']) {
+    for (const k of ['offer', 'progress', 'failed', 'complete', 'decline']) {
       if (e[k]) lines.push({ src: `errand:${e.id}.${k}`, text: e[k] });
     }
   }
@@ -143,6 +143,47 @@ test('no player-facing text or item note mentions any of the Santa signs', () =>
     const lower = String(text).toLowerCase();
     for (const phrase of FORBIDDEN_SIGN_MENTIONS) {
       assert.ok(!lower.includes(phrase), `Santa sign leaked ("${phrase}") in ${src}: "${text}"`);
+    }
+  }
+});
+
+test('Part 13: banned lines, open-question answers, lamp reveals, Santa untruths, and compass errors cannot return', () => {
+  const all = collectAllSpeech();
+
+  // 1) Tomas & Dunstan must not answer OPEN.skiSecret (skis/lanterns/watchtowers)
+  for (const { src, text } of all) {
+    const lower = text.toLowerCase();
+    assert.ok(!lower.includes('watchtower'), `watchtower/ski-secret leaked in ${src}: "${text}"`);
+    assert.ok(!lower.includes('give you away'), `ski-secret lantern hint leaked in ${src}: "${text}"`);
+    assert.ok(!lower.includes('no lantern to tell'), `Tomas ski-secret line returned in ${src}: "${text}"`);
+  }
+
+  // 2) Nobody ever mentions the camp/town lamp link (Bram, Petra, or anyone else)
+  for (const { src, text } of all) {
+    const lower = text.toLowerCase();
+    assert.ok(!lower.includes('town lights'), `Petra town-lights reveal returned in ${src}: "${text}"`);
+    assert.ok(!lower.includes('sheds nice and sleepy'), `Petra shed-lamp reveal returned in ${src}: "${text}"`);
+    assert.ok(!lower.includes('ridge stays bright'), `Bram ridge-lamp reveal returned in ${src}: "${text}"`);
+    assert.ok(!lower.includes('lights another lantern'), `Bram lamp-drain reveal returned in ${src}: "${text}"`);
+  }
+
+  // 3) Santa never says anything untrue
+  const santaLines = [
+    ...HALL_TOUR.map(b => b.line),
+    ...SANTA_CAMP_REPLIES,
+  ].join(' ').toLowerCase();
+  assert.ok(!santaLines.includes('evening prayers'), 'Santa untruth "evening prayers" returned');
+  assert.ok(!santaLines.includes('everyone who stayed left'), 'Santa untruth "everyone who stayed left" returned');
+
+  // 4) Philippa never explains the joke with "supply chains"
+  for (const { src, text } of all) {
+    assert.ok(!text.toLowerCase().includes('supply chain'), `Philippa "supply chains" line returned in ${src}: "${text}"`);
+  }
+
+  // 5) Tally Woods is WEST, never east!
+  for (const { src, text } of all) {
+    if (/tally woods/i.test(text)) {
+      assert.ok(!/\beast\b/i.test(text), `Tally Woods mistakenly placed east in ${src}: "${text}"`);
     }
   }
 });

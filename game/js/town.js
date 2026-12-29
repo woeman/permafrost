@@ -176,9 +176,9 @@ export function createTownVisuals(scene, style, isPhone) {
     // From the Great Hall onward (stepIndex >= 5), hands arrive and the noticeboard goes up!
     if (rec.stepIndex >= 5 && !noticeboard && OPEN.hands === 'offered') {
       noticeboard = makeNoticeboard(style);
-      const nx = TOWN_CENTER.x + 5.8, nz = TOWN_CENTER.z - 4.5;
+      const nx = TOWN_CENTER.x - 5.4, nz = TOWN_CENTER.z - 4.8;
       noticeboard.position.set(nx, h(nx, nz), nz);
-      noticeboard.rotation.y = -0.6;
+      noticeboard.rotation.y = 0.55;
       root.add(noticeboard);
 
       handsGroup = new THREE.Group();
@@ -192,6 +192,8 @@ export function createTownVisuals(scene, style, isPhone) {
         w.rotation.y = hry;
         handsGroup.add(w);
       }
+      // Part 13: The workers arrive ONLY after the player explicitly says yes at the noticeboard!
+      handsGroup.visible = false;
       root.add(handsGroup);
     }
   }
@@ -278,6 +280,8 @@ export function createTownVisuals(scene, style, isPhone) {
   }
 
   function update(t, dt, rules) {
+    // Part 13: Settlement hands appear ONLY after the player says yes at the noticeboard!
+    if (handsGroup) handsGroup.visible = !!rules?.settlement?.handsAccepted;
     // 1.2 s grow-out-of-the-snow wobble animation (0.7 s at Building Lv 5: Faster winter raise!)
     const growDur = getTradeBonuses(rules).buildGrowTime;
     for (const entry of builtEntries) {

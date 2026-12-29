@@ -50,7 +50,7 @@ export const NEIGHBOURS = [
     tradeOffer: 'Trade a carved wooden bird for two coils of good hemp rope?',
     thanks: 'A fine little bird. Take some rope in trade. A hearth soon wants walls around it.',
     after: 'Whittle a spare log by the fire when your fingers stiffen. Keeps the mind level.',
-    noticingLine: 'Funny how the ridge stays bright all night until someone lights another lantern down here.',
+    noticingLine: 'Steam drifts south from the high flues even when the lake wind blows the other way.',
   },
 ];
 
@@ -75,7 +75,7 @@ export const CAMP_WORKERS = [
     ry: 2.5,
     firstDay: 'Mind the tally slate by the bench. One extra toy duck does not clear the boot ledger.',
     secondDay: 'Petra, since you came back another day. Look at the hinges on this little wooden sleigh.',
-    noticingLine: 'Your town lights looked lovely from here last night. Made the sheds nice and sleepy.',
+    noticingLine: 'Every spare hinge gets counted twice before supper. Even the bent brass ones go back into the tin.',
   },
   {
     id: 'tomas',
@@ -85,7 +85,7 @@ export const CAMP_WORKERS = [
     ry: 2.8,
     firstDay: 'Quiet when the shift bell swings. Shoes stay locked till the crate sleigh clears the ridge.',
     secondDay: 'Call me Tomas. I sand the rocking horses twice. Children notice splinters faster than clerks do.',
-    noticingLine: 'You came up on skis, did you? Smart. No lantern to tell the watchtowers where you are.',
+    noticingLine: 'Good ash runners on your sled. Somebody steamed the bends slow, not in a factory jig.',
   },
   {
     id: 'sora',
@@ -174,7 +174,7 @@ export const HALL_TOUR = [
     targetX: 0.55,
     pauseSec: 32,
     ringBell: true,
-    line: 'Listen — the city bell is ringing for evening prayers. Everything above the clouds keeps tidy hours.',
+    line: 'Listen — the city bell is ringing right on the hour. Everything above the clouds keeps tidy hours.',
   },
   {
     id: 'west-gifts',
@@ -206,5 +206,5 @@ export const HALL_TOUR = [
 // Ask about the camp: always answers kindly, strictly in the past tense (Section 8.5).
 export const SANTA_CAMP_REPLIES = [
   'They were very happy here. Good warm soup, steady timber, and honest work from dusk until morning.',
-  'Everyone who stayed left with a warm coat and good boots. They were fond of the quiet hills.',
+  'Every coat we issued was lined with wool, and every pair of boots was stoutly stitched for winter.',
 ];

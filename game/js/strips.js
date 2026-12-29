@@ -115,6 +115,7 @@ export function createStrips() {
 
   let pendingErrandOffer = null; // { resident, errand }
   let pendingTradeOffer = null;  // { neighbour, offer }
+  let pendingBoardOffer = false; // Part 13: neutral noticeboard offer (accept or walk away without comment)
 
   function showSpeech(name, line, secs = 4.2, speakerObj = null, hint = null) {
     elSpeechName.textContent = name;
@@ -167,12 +168,32 @@ export function createStrips() {
     return p;
   }
 
+  function showBoardOffer() {
+    pendingErrandOffer = null;
+    pendingTradeOffer = null;
+    pendingBoardOffer = true;
+    showSpeech(
+      'Noticeboard',
+      'Hands available. Two pairs of gloves, no wages asked.',
+      999,
+      null,
+      fmtPrompt('E accept · Esc walk away', 'Tap Act to accept · Tap Decline to walk away'),
+    );
+  }
+
+  function clearBoardOffer() {
+    const p = pendingBoardOffer;
+    pendingBoardOffer = false;
+    return p;
+  }
+
   function hideSpeech() {
     elSpeech.hidden = true;
     speechTimer = 0;
     speaker = null;
     pendingErrandOffer = null;
     pendingTradeOffer = null;
+    pendingBoardOffer = false;
   }
 
   function showLevelUp(ev) {
@@ -737,12 +758,12 @@ export function createStrips() {
     }
     if (elTouchAct) {
       elTouchAct.hidden = overlay;
-      elTouchAct.textContent = buildActive ? 'Place' : (pendingErrandOffer ? 'Accept' : (pendingTradeOffer ? 'Trade' : 'Act'));
+      elTouchAct.textContent = buildActive ? 'Place' : ((pendingErrandOffer || pendingBoardOffer) ? 'Accept' : (pendingTradeOffer ? 'Trade' : 'Act'));
     }
     if (elTouchCtx) {
       let ctxJob = null;
       if (!overlay) {
-        if (pendingErrandOffer || pendingTradeOffer) ctxJob = 'Decline';
+        if (pendingErrandOffer || pendingTradeOffer || pendingBoardOffer) ctxJob = 'Decline';
         else if (buildActive) ctxJob = 'Turn';
         else if (opts.inSantaHall) ctxJob = (opts.interiorPlayer?.z || 0) > 6.2 ? 'Leave' : 'Ask about camp';
         else if (opts.insideBunker) ctxJob = 'Leave';
@@ -783,6 +804,9 @@ export function createStrips() {
     showTradeOffer,
     clearTradeOffer,
     hasTradeOffer: () => !!pendingTradeOffer,
+    showBoardOffer,
+    clearBoardOffer,
+    hasBoardOffer: () => !!pendingBoardOffer,
     hideSpeech,
     showLevelUp,
     setMenuOpen,

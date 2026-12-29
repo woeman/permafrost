@@ -24,7 +24,7 @@ export const RESIDENTS = [
     notTold: 'What happens after six o’clock.',
     greet: 'Do come in. We do not have staff here. We have a family that leaves at six.',
     idle: 'Every portrait is hung level, even on a round wall. Kindness takes discipline.',
-    noticingLine: 'One must never look closely at supply chains. It spoils the warmth of a room.',
+    noticingLine: 'How thoughtful of the valley folk to keep the firewood stacked so neatly by the gate.',
   },
   {
     id: 'dunstan',

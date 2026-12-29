@@ -225,6 +225,13 @@ function handleActionKey() {
     }
     return;
   }
+  if (strips.hasBoardOffer()) {
+    strips.clearBoardOffer();
+    rules.settlement.handsAccepted = true;
+    persist();
+    strips.hideSpeech();
+    return;
+  }
   if (strips.hasErrandOffer()) {
     const offer = strips.clearErrandOffer();
     acceptErrand(rules, offer.errand.id);
@@ -319,14 +326,13 @@ function handleActionKey() {
   }
   if (strips.isSpeechOpen()) { strips.hideSpeech(); return; }
 
-  // Noticeboard "Hands available" (Section 8.2 & Section 10: neutral offer, zero judgement either way)
+  // Noticeboard "Hands available" (Part 13): neutral offer you can accept or walk away from without comment.
+  // Workers arrive ONLY after a yes!
   if (world.town.nearNoticeboard(player) && player.speed < 6.0 && OPEN.hands === 'offered') {
     if (!rules.settlement.handsAccepted) {
-      rules.settlement.handsAccepted = true;
-      persist();
-      strips.showSpeech('Noticeboard', 'Hands available. Two quiet workers set their bowls by the fire and wait.', 4.5);
+      strips.showBoardOffer();
     } else {
-      strips.showSpeech('Noticeboard', 'Hands available. Warm soup is laid out by the hall door.', 3.8);
+      strips.showSpeech('Noticeboard', 'Hands available.', 3.2);
     }
     return;
   }
@@ -420,7 +426,11 @@ function bindKeyboard() {
 
     if (k === 'escape') {
       e.preventDefault();
-      if (strips.hasTradeOffer()) {
+      if (strips.hasBoardOffer()) {
+        // Walk away without comment!
+        strips.clearBoardOffer();
+        strips.hideSpeech();
+      } else if (strips.hasTradeOffer()) {
         strips.clearTradeOffer();
         strips.hideSpeech();
       } else if (strips.hasErrandOffer()) {
@@ -653,7 +663,10 @@ function activateMenu(action) {
 }
 
 function handleContextSecondary() {
-  if (strips.hasTradeOffer()) {
+  if (strips.hasBoardOffer()) {
+    strips.clearBoardOffer();
+    strips.hideSpeech();
+  } else if (strips.hasTradeOffer()) {
     strips.clearTradeOffer();
     strips.hideSpeech();
   } else if (strips.hasErrandOffer()) {
@@ -972,6 +985,12 @@ requestAnimationFrame(tick);
         if (!launchRes.inBreakAir) stepPlayer(player, inp, world.trees, DT, worldObstacles, perks);
       } else {
         stepPlayer(player, inp, world.trees, DT, worldObstacles, perks);
+      }
+
+      // If the player walks away from the noticeboard offer, close it silently without comment!
+      if (strips.hasBoardOffer() && !world.town.nearNoticeboard(player)) {
+        strips.clearBoardOffer();
+        strips.hideSpeech();
       }
 
       const dMove = Math.max(0, player.distance - prevDist);
